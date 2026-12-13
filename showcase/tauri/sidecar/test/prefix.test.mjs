@@ -76,6 +76,7 @@ const full = [
   'remember_commitment', 'update_commitment', 'forget_fact', 'plan_steps', 'show_list', 'snooze_reminder', 'list_commitments',
   'schedule_job', 'update_job', 'list_jobs', 'use_skill', 'install_skill', 'save_skill', 'forget_skill',
   ...(hands ? ['start_focus', 'stop_focus'] : []), 'about_siva', 'send_agent', 'tell_agent', 'stop_agent', 'answer_agent', 'agent_report',
+  'list_projects', 'read_project', 'save_project', 'update_project',
   'add_connection', 'remove_connection', 'connection_tools', 'use_connection', ...(linux ? ['desktop_snapshot'] : []),
 ];
 const lite = ['web_search', 'open', 'remember_commitment', 'update_commitment', 'forget_fact', 'show_list', 'snooze_reminder', 'list_commitments', 'about_siva'];

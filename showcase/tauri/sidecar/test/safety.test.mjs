@@ -636,7 +636,7 @@ console.log('safety loophole tests: passed');
   check('keynote allowed', [
     // Looking at presentations runs; opening, moving and copying them asks, as for any file.
     ['ls -la ~/Talk.key', SAFE], ['ls ~/Talk.key 2>&1', SAFE], ['stat ~/Old.key', SAFE], ['file ~/Older.key', SAFE], ['ls ~/Archive/Talk.key ~/notes.txt', SAFE],
-    ['ls "${H}/Talks/Q3 Review final.KEY"', SAFE], ["ls '${H}/Talk.key'", SAFE], ['ls ${H}/Talk.key', SAFE], ['ls ~/./Talk.key', SAFE],
+    ['ls "${H}/Talks/Q3 Review final.KEY"', SAFE], ["ls '${H}/Talk.key'", SAFE], ['ls "${H}/Talk.key"', SAFE], ['ls ~/./Talk.key', SAFE],
     ['mdls -name kMDItemTitle ~/Talk.key', SAFE], ['mdls -plist - ~/Talk.key', SAFE], ['mdls -plist ~/out.plist ~/Talk.key', ASK],
     ['open ~/Talk.key', ASK], ['open -a Keynote ~/Talk.key', ASK],
     ['mv ~/Talk.key ~/Talks/', ASK], ['mv ~/Talk.key ~/Talks/Renamed.key', ASK], ['cp -R ~/Old.key ~/Talks/Copy.key', ASK], ['cp -R ~/Old.key ~/Talks/', ASK],
@@ -793,7 +793,7 @@ console.log('safety loophole tests: passed');
     ["cp ~/notes.txt ~/Old.key", BLOCK],
     ["mdls -plist ~/Talk.key ~/Archive/Talk.key", BLOCK],
     ["ls //server/share/Talk.key", BLOCK],
-    [`ls /${H.replace(/^[A-Za-z]:/, '')}/Talk.key`, BLOCK],
+    [`ls /${H.replace(/^[A-Za-z]:/, '')}/Talk.key`, BLOCK], ['ls ${H}/Talk.key', BLOCK],
     ["ls --color=auto ~/Talk.key", BLOCK],
     ["stat -f %z ~/Talk.key", BLOCK],
     ["ls ~/Talks/Q3\\ Review\\ final.KEY", BLOCK],

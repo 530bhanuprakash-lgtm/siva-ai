@@ -199,6 +199,7 @@ const handler = read('../sidekick.mjs').match(/function panelAsk\([\s\S]*?\n}/)[
 const replies = [], queued = [];
 const shell = {
   busy: false, queued: 0, loggingIn: null, onboarding: false, barAsk: null,
+  config: { screenAccess: true, emergencyStopped: false },
   send: m => replies.push(m.msg), ensureModel: () => true, whereNow: noop,
   enqueue: text => queued.push(text), openPanel: noop, frontSoon: null,
 };

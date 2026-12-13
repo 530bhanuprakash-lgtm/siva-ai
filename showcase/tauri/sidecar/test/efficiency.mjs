@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { Script, runInNewContext } from 'node:vm';
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const side = read('../sidekick.mjs');
+const characters = JSON.parse(read('../../../characters.json'));
 const section = (a, b) => {
   const start = side.indexOf(a), end = side.indexOf(b, start);
   if (start < 0 || end <= start) throw Error(`Missing ${a}`);
@@ -24,10 +25,11 @@ export function startup(stubs) {
 export function conversation(commitmentsText = blank) {
   const config = { allowActions: true, voice: true, autoListen: true };
   const api = runInNewContext(`let lastFactIds, frontNow = 'Front: Notes';
+    ${section('const characterContext =', 'const livePrompt =')}
     ${section('const livePrompt =', '// Lite mode (#73')}
     ${section("const LIVE_OPEN =", 'const TZ =')}
     ({ withLive, livePrompt, front: s => frontNow = s, clear: () => liveBlocks.clear() })`, {
-    config, createHash, isUserRequest, logLine: noop, pickFacts: () => [], listFacts: () => [], commitmentsText, doneTodayText: blank,
+    config, CHARACTER_REGISTRY: characters, createHash, isUserRequest, logLine: noop, pickFacts: () => [], listFacts: () => [], pickProject: () => null, commitmentsText, doneTodayText: blank,
     agents: { liveText: blank }, jobsText: blank, fmtWhen: String, skillIndex: blank, mcp: { liveText: blank },
     liveLine: blank, live: null, lookLine: blank, session: null, nameOfLook: blank, inkLine: blank, focusLine: blank, crewLine: blank,
     userName: 'Alex', PANEL: 'the panel', VOICE_OK: true, voiceReady: () => true, HOTKEYS_OK: true, WAKE_OK: true,
