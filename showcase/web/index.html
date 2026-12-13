@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071011">
+  <meta name="description" content="Meet SIVA, your personal AI companion. Chat with SIVA from your desktop or mobile browser.">
+  <title>SIVA — Smart Innovative Virtual AI</title>
+  <link rel="preload" href="onboarding/fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css">
+  <style>#stage{position:fixed;pointer-events:none;z-index:2}</style>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/" aria-label="SIVA home"><span class="brand-mark">S</span><span>SIVA<small>SMART INNOVATIVE VIRTUAL AI</small></span></a><span class="availability"><i></i> WEB COMPANION</span></header>
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy"><p class="eyebrow">A little buddy, wherever you are</p><h1 id="hero-title">Your ideas have<br><em>good company.</em></h1><p class="intro">Meet SIVA, your thoughtful AI companion. Ask a question, untangle an idea, or just say hello — from any screen.</p><a class="scroll-link" href="#talk">MEET SIVA <span>↓</span></a></div>
+      <div class="companion" aria-label="SIVA animated companion"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="glow"></div><canvas id="stage" aria-label="SIVA companion animation"></canvas><span class="companion-caption">SIVA IS HERE</span></div>
+      <div class="hero-foot"><span>01 / YOUR COMPANION</span><span>MADE TO KEEP YOU MOVING</span></div>
+    </section>
+    <section id="talk" class="talk-section">
+      <div class="section-heading"><p class="eyebrow">A conversation, at your pace</p><h2>What’s on your mind?</h2><p>Start with a question. Follow wherever it leads.</p></div>
+      <div class="chat-card"><div class="chat-top"><div class="chat-avatar">S</div><div><strong>SIVA</strong><small>Your AI companion</small></div><span class="secure-note"><i></i> PRIVATE CONNECTION</span></div>
+        <div id="messages" class="messages" aria-live="polite"><div class="message assistant"><span class="speaker">SIVA</span><p>Hi there. I’m glad you’re here. What would you like to explore?</p></div></div>
+        <div class="suggestions" aria-label="Try asking"><button type="button">Help me think through an idea</button><button type="button">Tell me something surprising</button><button type="button">Help me plan my day</button></div>
+        <form id="chat-form" class="composer"><label class="sr-only" for="prompt">Message SIVA</label><textarea id="prompt" rows="1" maxlength="4000" placeholder="Write a message…" required></textarea><button id="send" type="submit" aria-label="Send message"><span>↑</span></button></form><div class="chat-note">SIVA can make mistakes. Check important information.</div>
+      </div>
+      <p id="status" class="status" role="status"></p>
+    </section>
+    <section class="desktop-note"><span class="note-icon">✳</span><div><h3>Want SIVA by your cursor?</h3><p>The full desktop companion has voice, reminders, screen awareness, drawings, and app controls on your computer.</p></div><a href="https://github.com/530bhanuprakash-lgtm/siva-ai/releases/latest">GET THE DESKTOP APP ↗</a></section>
+  </main>
+  <footer><span>© SIVA · SMART INNOVATIVE VIRTUAL AI</span><a href="https://github.com/530bhanuprakash-lgtm/siva-ai">OPEN SOURCE PROJECT ↗</a></footer>
+  <script src="siva/core.js"></script><script src="siva/markdown.js"></script><script src="siva/sfx.js"></script><script src="siva/voice-out.js"></script><script src="siva/glass.js"></script><script src="siva/minis.js"></script><script src="siva/agent-home.js"></script><script src="siva/agent.js"></script><script src="siva/agent-tools.js"></script><script src="siva/agent-cards.js"></script><script src="siva/agent-panel.js"></script><script src="siva/jarvis.js"></script><script src="siva/people.js"></script><script src="siva/10-dither.js"></script><script src="siva/12-sidekick.js"></script><!-- SIVA_CONFIG --><script src="app.js"></script>
+</body>
+</html>

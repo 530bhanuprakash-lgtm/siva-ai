@@ -145,6 +145,58 @@ Windows and Linux uses [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvid
 
 <sub>The first time you sign in with Claude, Siva downloads Claude Code (about 140 MB). On Windows and Linux, the voice model (about 670 MB) downloads once at setup.</sub>
 
+## Siva in a web browser
+
+The browser edition is a responsive companion chat for desktop and mobile browsers. It reuses Siva's animated Sidekick and visual assets. Screen reading, OS automation, desktop voice shortcuts, and local file access remain features of the installed desktop app. Browser chat uses the Render API and a Gemini API key stored only on that server.
+
+### Run the web edition locally
+
+In PowerShell, from the repository root:
+
+```powershell
+cd showcase/web
+npm.cmd run build
+npm.cmd run preview
+```
+
+Open `http://localhost:8888`. To use chat locally, start the API in another terminal and configure the frontend build with its URL:
+
+```powershell
+cd showcase/web/api
+$env:GEMINI_API_KEY = "your Gemini API key"
+$env:CORS_ORIGINS = "http://localhost:8888"
+npm.cmd start
+```
+
+In a third PowerShell terminal, run `cd showcase/web`, set `$env:SIVA_API_URL = "http://localhost:10000"`, and run `npm.cmd run build`. Do not put provider keys in frontend environment variables or commit them.
+
+### Deploy the API to Render
+
+Create a Render Blueprint from this repository; it reads the root `render.yaml` and creates `siva-web-api`. Set these service environment variables in Render:
+
+- `GEMINI_API_KEY`: a key from Google AI Studio. Keep it in Render's secret environment settings.
+- `CORS_ORIGINS`: the exact Netlify site origin, such as `https://your-site.netlify.app` (comma-separated origins are supported for previews/custom domains).
+- `GEMINI_MODEL`: optional; defaults to `gemini-3.8-flash`.
+
+Render's `/health` endpoint reports service health. Chat requests are limited to 20 per minute per client address and 4,000 characters per message. The service does not persist chat content.
+
+### Deploy the frontend to Netlify
+
+Import this repository as a Netlify site. `netlify.toml` configures the build and publish paths. Set the Netlify environment variable `SIVA_API_URL` to the Render service's HTTPS origin, for example `https://siva-web-api.onrender.com`, then trigger a deploy. The value is public configuration, not a secret. The Render `CORS_ORIGINS` value must exactly match the site's origin. Add your custom domain there as another origin and redeploy the API configuration.
+
+### Run the Windows desktop app locally
+
+The existing Tauri desktop build remains in `showcase/tauri`. Install the prerequisites listed in [Tauri's Windows setup guide](https://v2.tauri.app/start/prerequisites/) plus Node.js 24+, Rust, and Git for Windows. Open Git Bash at the repository root and run:
+
+```bash
+cd showcase/tauri
+(cd sidecar && npm ci)
+./build.sh dev
+./src-tauri/target/debug/siva.exe
+```
+
+The first command prepares the frontend, sidecar, Windows helpers, and debug binary; the second launches it. For a Windows installer, use `./build.sh` from the same directory; it creates the release bundle under `src-tauri/target/release/bundle/`.
+
 ## Local models
 
 Siva can run on a model on your own computer or server instead of a cloud provider: Ollama, LM Studio, or any
