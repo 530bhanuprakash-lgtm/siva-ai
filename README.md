@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>A little buddy that lives on your screen and keeps you on track.</strong>
+  <strong>SIVA: Smart Innovative Virtual AI</strong><br>A little buddy that lives on your screen and keeps you on track.
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=for-the-badge" alt="AGPL-3.0 License"></a>
 </p>
 
-Siva is a little AI buddy that lives on your desktop. It stays by your cursor, talks back in its own
+SIVA (Smart Innovative Virtual AI) is a little AI buddy that lives on your desktop. It stays by your cursor, talks back in its own
 voice, keeps track of what you said you'd do and nudges you when it's due.
 
 > ⭐ **If Siva keeps you on track, give it a star.** It's the main way other people find it.
