@@ -300,6 +300,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     const sub = subagent ? config.subagent?.(String(subagent)) : null;
     if (subagent && !sub && !inherited) throw new Error(`There's no subagent "${subagent}" on the crew. Use one of the subagents listed in your instructions, or leave subagent out.`);
     if (sub) { type = type ?? sub.type; brief = withRole(sub, String(brief ?? '')); }
+    if (config.allowAgents && !config.allowAgents()) throw new Error('Background agents are switched off in Privacy & Permissions.');
     if (!config.allowActions()) throw new Error(actionsOff);
     if (!AGENT_TYPES.includes(type)) throw new Error(`type must be one of ${AGENT_TYPES.join(', ')}.`);
     if (returns != null && !RETURNS.includes(returns)) throw new Error(`returns must be one of ${RETURNS.join(', ')}.`);
@@ -468,6 +469,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     p.kill = setTimeout(() => { try { p.child.kill('SIGKILL'); } catch {} }, LIMITS.killMs);
     return true;
   }
+  function cancelAll() { return running().map((a) => a.id).filter((id) => stop(id)); }
   // Work time (waiting for a yes doesn't count), heartbeats and stalls, every few seconds.
   function check() {
     const t = now();
@@ -584,7 +586,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   ];
 
   return {
-    tools, loaded, check, stop, answer, openFile, openFolder, dismiss, steer, report,
+    tools, loaded, check, stop, cancelAll, answer, openFile, openFolder, dismiss, steer, report,
     start, get: (id) => agents.get(String(id)), list: () => [...agents.values()],
     running: () => running().length,
     news: () => agentNews([...agents.values()], { launchAt }),

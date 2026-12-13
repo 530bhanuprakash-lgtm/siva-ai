@@ -26,7 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import {
-  addFact, applySynced, syncSnapshot, DIR as STORE_DIR, repeatLabel, startOfDay, applyFold, approxTokens, archiveFolded, clearFacts, clearFinished, compactTrigger, fitContext, flushWrites, forgetFact, isSummary, listItems, listFacts, nextDue, pickFacts, planFold,
+  addFact, applySynced, syncSnapshot, DIR as STORE_DIR, repeatLabel, startOfDay, applyFold, approxTokens, archiveFolded, clearFacts, clearFinished, compactTrigger, fitContext, flushWrites, forgetFact, getProject, listProjects, pickProject, saveProject, forgetProject, isSummary, listItems, listFacts, nextDue, pickFacts, planFold,
   touchFacts, forDisk, forProvider, isUserRequest, loadLatestSession, newSession, openCommitments, pruneSessions, readJson, saveSession, takeDueReminders, updateCommitment, writeJson,
 } from './store.mjs';
 import { feedbackOf, foldInput, rateTarget, foldPrompt, lessonInput, lessonPrompt, memoryInput, memoryPrompt, oneShot, parseBrain, parseLesson, parseSkill, shouldLearn, skillInput, skillPrompt, soundsWrong, transcript } from './brain.mjs';
@@ -55,6 +55,7 @@ import { menuItems } from './traymenu.mjs';
 import { DEFAULT_VOICE, FISH_CHOICES, FISH_LONG_AFTERS, fishVoiceId } from './fish.mjs';
 import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_VOICES } from './gemini.mjs';
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
+import { createTradingStore, isTradingBrokerTarget, isTradingIntent, tradingReport } from './trading.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity } from './activity.mjs';
 import { canCircle, canSnap, cleanMics, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
@@ -71,6 +72,7 @@ import { lookLine, lookSeen } from './looknote.mjs';
 import { leanTools } from './lean.mjs';
 import { createUsageLog } from './usage.mjs';
 import { z } from 'zod';
+import CHARACTER_REGISTRY from '../../characters.json' with { type: 'json' };
 
 console.log = console.info = (...a) => console.error(...a);
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n');
@@ -139,6 +141,9 @@ const DEFAULTS = {
   notch: 'off', // where I appear: 'off' (beside the cursor, default), 'drop' (the capsule) or 'spread' (a Mac's notch; see notchMode)
   onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, muteWhileTalking: true, volume: 100, autoListen: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: false, setupVersion: 0, size: 'default', look: 'classic', introDone: false,
   replies: 'text', // 'voice': spoken (with Fish Audio or Gemini) as well as shown
+  screenAccess: true, memoryEnabled: true, backgroundAgents: true, emergencyStopped: false,
+  tradingMarketAnalysis: false, tradingAlerts: false, tradingLive: false, tradingFno: false,
+  tradingWeeklyReport: false, tradingMonthlyReport: false, tradingAccuracyReport: false,
   keepReplies: false, // replies, and the card, stay on screen until clicked away or Esc (#213)
   speechLang: 'auto', // the language talking is recognised in (macOS): 'auto' follows the Mac's language list, or a locale like 'ar-SA'
   tts: 'fish', // which one speaks: 'fish' (Fish Audio), 'gemini' or 'voicestudio' (the VoiceStudio app on this computer)
@@ -165,41 +170,30 @@ const HOTKEYS_OK = hasHotkeys(process.platform, SESSION);
 const SIZES = [['default', 'Default'], ['small', 'Small'], ...(POINTER_OK ? [['cursor', 'Cursor']] : [])];
 const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'default');
 // What the sidekick looks like: the goo blob, JARVIS (a globe of light with a HUD reticle at cursor size) or
-// one of four characters, each with its own Fish Audio voice. Siva's used to be JARVIS's, saved in every
+// one of the character profiles, each with its own Fish Audio voice. Siva's used to be JARVIS's, saved in every
 // config as fishVoice, so the voice comes from the look and that setting is no longer read. (With Gemini as the
 // voice, it's the one Gemini voice the user picked, whatever the look.)
-const LOOKS = [
-  ['classic', 'Siva', DEFAULT_VOICE],
-  ['jarvis', 'JARVIS', 'e13fa398a7f445a685316a3de6089ce7'],
-  ['glayos', 'GlayOS', 'ee885900b0874d12b1c3439d1e56cc95'],
-  ['ultren', 'Ultren', '06cfdb3653a4496983d6ad77f98cc184'],
-  ['anime', 'Anime Girl', 'd8f3b4c1199f4568a767ec54112d2b17'],
-  ['sarah', 'Sarah', '933563129e564b19a115bedd57b7406a'],
-  ['adrian', 'Adrian', 'bf322df2096a46f18c579d0baa36f41d'],
-  ['rita', 'Rita X', '84aadb575ed74e9aa44ba7ab8619d1a1'],
-];
+const LOOKS = CHARACTER_REGISTRY.map(({ id, name, voice }) => [id, name, voice ?? DEFAULT_VOICE]);
+const CHARACTER_BY_ID = new Map(CHARACTER_REGISTRY.map((character) => [character.id, character]));
+const TEAM_PROFILES = CHARACTER_REGISTRY.map(({ instruction, ...profile }) => profile);
 const lookVoice = () => config.fishVoices?.[config.look] ?? (LOOKS.find(([id]) => id === config.look) ?? LOOKS[0])[2];
 // The look's voice with Gemini and with VoiceStudio: the user's pick for it, else its own default.
 const geminiVoice = () => config.geminiVoices?.[config.look] ?? GEMINI_LOOK_VOICES[config.look] ?? GEMINI_DEFAULT_VOICE;
 const studioVoice = () => config.studioVoices?.[config.look] ?? null;
-// Its name is its look's: Siva, JARVIS, GlayOS, Ultren, Anime Girl, Sarah, Adrian or Rita X. Siva is the app.
+const voiceForLook = (look) => tts().id === 'fish'
+  ? config.fishVoices?.[look] ?? CHARACTER_BY_ID.get(look)?.voice ?? DEFAULT_VOICE
+  : tts().id === 'gemini'
+    ? config.geminiVoices?.[look] ?? GEMINI_LOOK_VOICES[look] ?? GEMINI_DEFAULT_VOICE
+    : config.studioVoices?.[look] ?? null;
+// The IDs remain stable for saved settings; display names and personality live in characters.json.
 const nameOfLook = (look) => (LOOKS.find(([id]) => id === look) ?? LOOKS[0])[1];
 const lookName = () => nameOfLook(config.look);
 // What each says when it's picked, in its own voice (Settings and the setup guide show the same words).
-const LOOK_GREETINGS = { classic: 'Classic me!', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
-const LOOK_BODY = { classic: 'a tiny glowing pixel creature', jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', anime: 'a pixel anime girl', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
+const LOOK_GREETINGS = Object.fromEntries(CHARACTER_REGISTRY.map(({ id, greeting }) => [id, greeting]));
+const LOOK_BODY = { classic: 'a tiny glowing pixel creature', jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing red eyes', anime: 'a pixel anime girl', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
 // How each one talks, kept short: the neutral ones in a few words, the characters as they really talk. The menace and the
 // barbs are style only; the help is the same.
-const LOOK_STYLE = {
-  classic: 'warm, funny, a little cheeky.',
-  jarvis: 'a polite, unflappable British AI butler: precise and calm, with bone-dry understatement.',
-  glayos: 'you talk like GLaDOS in Portal (your name is GlayOS): a deadpan lab AI, clinical and passive-aggressive, with backhanded compliments and every task treated as a test. The barbs are all style: the help is real, and you drop the act for anything truly upsetting.',
-  ultren: 'you talk like Ultron in Avengers: Age of Ultron (your name is Ultren): calm, eloquent and grand, with dark, sardonic wit and a weary fondness for fragile humans. The menace is all style: you help fully, with flair.',
-  anime: 'bubbly, sweet and full of energy, easily delighted and quick to cheer.',
-  sarah: 'friendly, easygoing and kind, like a good friend.',
-  adrian: 'relaxed and straight-talking, a steady mate who keeps it simple.',
-  rita: 'a sharp, organised secretary: crisp, efficient and a touch sassy.',
-};
+const LOOK_STYLE = Object.fromEntries(CHARACTER_REGISTRY.map(({ id, instruction }) => [id, instruction]));
 const VOICE_OK = hasVoice(process.platform);
 // Windows and Linux have no on-device speech API apps can use, so voice there runs Parakeet on the PC. Its model
 // is downloaded once: from the setup guide, or the first time voice is used.
@@ -255,6 +249,8 @@ async function voiceKey(id) {
   return shared ? [shared, 'shared'] : [null, false];
 }
 const secrets = createSecrets({ hands: process.env.SIVA_HANDS || '', dataDir: DATA_DIR });
+const trading = createTradingStore({ file: path.join(DATA_DIR, 'trading.enc'), secrets });
+let tradingReady = false, tradingProblem = null, tradingDeleteArmed = false;
 let voiceProblemAt = 0;
 // Beats made on this computer (a Gemini voice's, or a Fish voice the app doesn't ship) are kept, so each voice
 // and model's are only made once.
@@ -657,7 +653,7 @@ let turnVoice = null;
 const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn } = createTools({
   focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
   firedReminders: () => firedReminders,
-  allowActions: () => config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, ui, ask, openUrl, userName,
+  allowActions: () => config.allowActions, allowScreen: () => config.screenAccess !== false && !config.emergencyStopped, actionsHalted: () => !!config.emergencyStopped, skipAllow: () => !!config.allowActions && !!config.skipAllow, ui, ask, openUrl, userName,
   speak: (line) => { if (!turnVoice) return false; turnVoice.say(line); return true; },
   onHandoff: (task) => { activity.handoff(task); panel(); },
   commitmentsText: () => [commitmentsText(), doneTodayText() && `Done today:\n${doneTodayText()}`].filter(Boolean).join('\n'),
@@ -693,10 +689,10 @@ tools.push({
 let turnImage = null; // the picture sent with the request being answered, for send_agent's "snap"
 const skillsUsed = new Set(); // skills followed during the request being answered (the learning pass may improve one)
 const agents = createAgents({
-  fork, ui, root: agentsRoot(), userName, runner: fileURLToPath(new URL('./agentrun.mjs', import.meta.url)),
+  fork, ui: (msg) => { ui(msg); if (msg.kind === 'agents') panel(); }, root: agentsRoot(), userName, runner: fileURLToPath(new URL('./agentrun.mjs', import.meta.url)),
   safety: { checkRead, checkWrite, checkOpen, checkLink }, log: (kind, data) => { logLine(kind, data); if (kind === 'agent_end') panel(); }, // a scheduled job's row shows how its run went
   config: {
-    model: agentModel, subagent: (name) => { const s = config.subagents ? findSubagent(name, crewNow()) : null; return s ? { id: s.id, label: s.label, type: s.type, role: s.role, spec: s.spec.spec, slot: s.slot } : null; }, userWords: () => turnWords, openUrl: (u) => openUrl(u), creds: (m) => credsFor(m.provider, m.model), allowActions: () => !!config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, image: () => turnImage,
+    model: agentModel, subagent: (name) => { const s = config.subagents ? findSubagent(name, crewNow()) : null; return s ? { id: s.id, label: s.label, type: s.type, role: s.role, spec: s.spec.spec, slot: s.slot } : null; }, userWords: () => turnWords, openUrl: (u) => openUrl(u), creds: (m) => credsFor(m.provider, m.model), allowActions: () => !!config.allowActions, allowAgents: () => config.backgroundAgents !== false, skipAllow: () => !!config.allowActions && !!config.skipAllow, image: () => turnImage,
     open: (p) => (process.platform === 'win32' ? winOpen(p) : new Promise((r) => execFile(MAC ? 'open' : 'xdg-open', [p], () => r()))),
     reveal: async (p) => reveal(p),
     // Agents (and so scheduled jobs) use the same connections, with the same Always allow (#214).
@@ -708,6 +704,34 @@ const agents = createAgents({
   },
 });
 tools.push(...agents.tools);
+const projectFields = {
+  description: z.string().max(2000).optional(), progress: z.string().max(2000).optional(),
+  objectives: z.array(z.string().max(500)).max(40).optional(), technology: z.array(z.string().max(500)).max(40).optional(),
+  files: z.array(z.string().max(500)).max(40).optional(), milestones: z.array(z.string().max(500)).max(40).optional(),
+  pending: z.array(z.string().max(500)).max(40).optional(), errors: z.array(z.string().max(500)).max(40).optional(),
+  decisions: z.array(z.string().max(500)).max(40).optional(), nextSteps: z.array(z.string().max(500)).max(40).optional(),
+};
+const projectHasSecret = (value) => /\b(?:password|passwd|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret)\s*[:=]/i.test(value)
+  || /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{20,})/.test(value);
+tools.push(
+  { name: 'list_projects', description: 'List saved project names and summaries. Project context is local to this computer.', parameters: z.object({}), execute: async () => { if (config.memoryEnabled === false) throw new Error('Optional memory collection and recall are off. Turn memory on in Privacy & Permissions first.'); return listProjects().map(({ id, name, description, progress, updatedAt }) => ({ id, name, description, progress, updatedAt })); } },
+  { name: 'read_project', description: 'Read one saved project context by its exact name or id before continuing that project.', parameters: z.object({ project: z.string().min(1).max(100) }), execute: async ({ project }) => {
+    if (config.memoryEnabled === false) throw new Error('Optional memory collection and recall are off. Turn memory on in Privacy & Permissions first.');
+    const p = getProject(project); if (!p) throw new Error(`No saved project named "${project}".`); return JSON.stringify(p, null, 2);
+  } },
+  { name: 'save_project', description: 'Save or update project context only when the user asks you to remember project details or progress. Do not store credentials, secrets, whole files, or screenshots.', parameters: z.object({ name: z.string().min(1).max(100), ...projectFields }), execute: async (input) => {
+    if (config.memoryEnabled === false) throw new Error('Optional memory collection is off. Turn it back on in Privacy & Permissions before saving project context.');
+    const encoded = JSON.stringify(input);
+    if (projectHasSecret(encoded)) throw new Error('This looks like a password, key, or token. I did not save it in project memory.');
+    const p = await saveProject(input); panel(); return `Saved project context for ${p.name}.`;
+  } },
+  { name: 'update_project', description: 'Update selected fields in an existing saved project context. Omitted fields stay unchanged.', parameters: z.object({ project: z.string().min(1).max(100), ...projectFields }), execute: async ({ project, ...patch }) => {
+    if (config.memoryEnabled === false) throw new Error('Optional memory collection is off. Turn it back on in Privacy & Permissions before updating project context.');
+    const p = getProject(project); if (!p) throw new Error(`No saved project named "${project}".`);
+    if (projectHasSecret(JSON.stringify(patch))) throw new Error('This looks like a password, key, or token. I did not save it in project memory.');
+    const updated = await saveProject({ ...patch, id: p.id, name: p.name }); panel(); return `Updated project context for ${updated.name}.`;
+  } },
+);
 // Connections (mcp.mjs): apps and services through their MCP servers, added only by asking the Siva. Connected the
 // first time one is needed (or a moment after launch, when some are saved).
 const mcp = createMcp({ secrets, log: (kind, data) => logLine(kind, data) });
@@ -863,16 +887,29 @@ Newest <live-state> is app context (settings, front app), not user input. Its me
 let lastFactIds = [];
 let frontNow = ''; // set just before each request (whereNow)
 const crewLine = () => { const t = crewText(crewNow(), (sp) => modelName(sp.model), config.delegate); return t ? `${t}\n` : ''; };
+const characterContext = (context) => {
+  const text = String(context ?? ''), low = text.toLocaleLowerCase();
+  const aliases = { Saras: ['Sarah'], Nyra: ['Rita X'], Athar: ['Adrian'], Neo: ['GlayOS'], Ultron: ['Ultren'] };
+  const mentionsName = CHARACTER_REGISTRY.some((c) => [c.name, ...(aliases[c.name] ?? [])].some((n) => low.includes(n.toLocaleLowerCase())));
+  const asksTeam = /\b(character|personalit(?:y|ies)|ai team|which (?:one|assistant|character)|who (?:can|should)|recommend|introduce|who (?:is|are)|what can .{0,30} do)\b/i.test(text);
+  if (!mentionsName && !asksTeam) return '';
+  const roster = CHARACTER_REGISTRY.map((c) => `- ${c.name}: ${c.tagline}. Best for: ${c.tasks.join('; ')}.`).join('\n');
+  const persona = CHARACTER_REGISTRY.filter((c) => low.includes(c.name.toLocaleLowerCase())).slice(0, 2);
+  const selected = CHARACTER_REGISTRY.find((c) => c.id === config.look);
+  const instructions = (persona.length ? persona : selected ? [selected] : []).map((c) => `${c.name}: ${c.instruction}`).join('\n');
+  return `\nCharacter registry (use these identities and task fits when asked; every character can handle general supported work):\n${roster}\n${instructions ? `Relevant character behavior:\n${instructions}\n` : ''}Recommend a fit when useful, explain why, and never switch the selected character without the user's approval.\n`;
+};
 const livePrompt = (context = '') => {
-  const facts = pickFacts(context, 40), total = listFacts().length;
+  const facts = config.memoryEnabled === false ? [] : pickFacts(context, 40), total = config.memoryEnabled === false ? 0 : listFacts().length;
   lastFactIds = facts.map((f) => f.id);
   const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = mcp.liveText();
+  const project = config.memoryEnabled === false ? null : pickProject(context);
   const turn = `Live state (current as of this moment):
-${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? 'classic', nameOfLook, userName)}${inkLine()}${focusLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it)`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}`;
+${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? 'classic', nameOfLook, userName)}${inkLine()}${focusLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it)`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}${characterContext(context)}`;
   const setup = `${VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
 - Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? "; while holding the talk keys, moving the cursor round something circles it (no clicking; it snaps shut with a click when the circle closes, and loose lines don't count) and you'll see what they circled" : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Siva app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
-${facts.length ? `What you know about ${userName}${total > facts.length ? ` (${facts.length} most relevant of ${total})` : ''}:\n${facts.map((f) => `- ${f.id}: ${f.text}`).join('\n')}` : `You don't know anything lasting about ${userName} yet.`}${working ? `\n${working}` : ''}${scheduled ? `\nScheduled jobs (update_job changes them):\n${scheduled}` : ''}${learned ? `\nSkills you've learned (use_skill reads the steps):\n${learned}` : ''}`;
+${facts.length ? `What you know about ${userName}${total > facts.length ? ` (${facts.length} most relevant of ${total})` : ''}:\n${facts.map((f) => `- ${f.id}: ${f.text}`).join('\n')}` : `You don't know anything lasting about ${userName} yet.`}${project ? `\nSaved project context (confirmed, updated ${new Date(project.updatedAt).toLocaleDateString()}):\n${JSON.stringify({ name: project.name, description: project.description, objectives: project.objectives, technology: project.technology, files: project.files, progress: project.progress, milestones: project.milestones, pending: project.pending, errors: project.errors, decisions: project.decisions, nextSteps: project.nextSteps })}` : ''}${working ? `\n${working}` : ''}${scheduled ? `\nScheduled jobs (update_job changes them):\n${scheduled}` : ''}${learned ? `\nSkills you've learned (use_skill reads the steps):\n${learned}` : ''}`;
   return { turn, setup, memory };
 };
 // Lite mode (#73, lite.mjs): a lighter agent for small and local models.
@@ -1069,6 +1106,11 @@ let credsBaseUrl;
 // One run at a time: a new request waits for (or interrupts) the current one. Folding waits until none is left.
 let queued = 0;
 function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null } = {}) {
+  if (isTradingIntent(text) || (image && isTradingBrokerTarget(frontNow))) {
+    const message = 'I can’t provide trading analysis or buy/sell plans yet. This SIVA build has no verified market-data source or DeepSeek-only trading workflow. I have not placed or prepared an order.';
+    panelNote(message, true); say(message, 'concerned');
+    return Promise.resolve(false);
+  }
   if (interrupt && busy) interruptQuietly('new request');
   queued++;
   running = running.then(() => prompt(text, image, note, byVoice, news, listenAfter)).catch((e) => console.error('prompt', e))
@@ -1223,6 +1265,7 @@ async function sideRoute() {
   return { provider: config.provider, model: config.model, cc: await claudeCodeRoute(), credsFor: (m) => credsFor(config.provider, m), cwd: WORKDIR, chatThinking: CHAT_THINKING };
 }
 async function learnFacts(facts) {
+  if (config.memoryEnabled === false) return [];
   const added = [];
   for (const f of facts) {
     if (f.replaces) await forgetFact(f.replaces);
@@ -1592,7 +1635,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const use = { t: Date.now(), model: config.model, calls: 0, tools: 0, in: 0, cacheRead: 0, cacheWrite: 0, out: 0 };
     learn = { ok: 0, bad: 0, saved: false }; // for the skill pass: tools that worked, ones that failed
     const soon = frontSoon; frontSoon = null;
-    frontNow = await frontWithin(soon && Date.now() - soon.at < 8000 ? soon.p : whereNow());
+    frontNow = config.screenAccess === false || config.emergencyStopped ? '' : await frontWithin(soon && Date.now() - soon.at < 8000 ? soon.p : whereNow());
     // The first spoken request of the day carries the morning briefing (brief.mjs).
     const brief = intro ? null : briefNote({ on: !!config.morningBrief, lastDay: config.briefDay, byVoice, todoist: !!config.briefTodoist, canRead: HANDS_OK, name: userName });
     if (brief) { config.briefDay = brief.day; saveConfig(); logLine('brief', { todoist: !!config.briefTodoist && HANDS_OK }); }
@@ -1952,11 +1995,18 @@ async function setReplies(mode) {
 }
 
 // A line from the app itself (not the model), shown and spoken.
-function speakLine(text, mood = 'happy') {
-  const v = config.replies === 'voice' ? speech.start() : null;
+function speakLine(text, mood = 'happy', voiceLook = null) {
+  const v = VOICE_ON() ? speech.start(voiceLook ? { voice: voiceForLook(voiceLook) } : {}) : null;
   say(text, mood, v?.id);
   if (v && onboarding) guideVoices.add(v.id); // heard in the setup guide, where it was switched on
   if (v) { v.say(text); v.end(); }
+}
+
+function introduceCharacter(id) {
+  const character = CHARACTER_BY_ID.get(id);
+  if (!character) return;
+  if (busy) return panelNote(`Wait until ${lookName()}'s current reply is finished, then introduce ${character.name}.`);
+  speakLine(character.introduction, 'happy', id);
 }
 
 // Fish Audio or Gemini. One without a key yet speaks once it has one (the panel and the guide ask for it).
@@ -2247,7 +2297,7 @@ async function gameModeTick() {
   if (gameTicking) return;
   gameTicking = true;
   try {
-    const enabled = HANDS_OK && config.gameSidebar !== false;
+    const enabled = HANDS_OK && config.screenAccess !== false && !config.emergencyStopped && config.gameSidebar !== false;
     ui({ kind: 'front_window', rect: enabled && WIN ? await frontBounds() : null, enabled });
   } finally { gameTicking = false; }
 }
@@ -2358,6 +2408,12 @@ function menu() {
 // The panel that opens from the menu bar or tray icon: what's going on, memory and settings. It asks for the
 // state when it opens and gets it again after each change, at most once per tick, only while it's open.
 let panelOpen = false, panelQueued = false, panelAt = 0;
+async function openTradingStore() {
+  if (tradingReady || tradingProblem) return;
+  try { await trading.open(); tradingReady = true; }
+  catch (e) { tradingProblem = String(e?.message ?? e).slice(0, 300); }
+  panel();
+}
 function panel() {
   if (!panelOpen || panelQueued) return;
   panelQueued = true;
@@ -2372,12 +2428,37 @@ function panelState() {
   const mine = userDefault(config, routed, defaultPick), current = getModel(mine.model);
   const doing = activity.doing();
   const today = usage.today();
+  const ledger = tradingReady ? trading.summary() : null;
+  const now = new Date(), dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const weekStart = dayStart - ((now.getDay() + 6) % 7) * 864e5;
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
   return {
     version: VERSION, whatsNewFrom: config.whatsNewFrom ?? null, os: MAC ? 'mac' : process.platform === 'win32' ? 'win' : LINUX ? 'linux' : 'other', snap: SNAP_OK,
     // Wayland: shortcuts are commands bound in the desktop's settings (bind), and there's no Cursor size.
     wayland: WAYLAND, bind: HOTKEYS_OK ? null : BIND,
     status: busy ? { state: 'busy', text: doing ?? 'Thinking' } : loggingIn ? { state: 'busy', text: loginStatus || `Signing in to ${PROVIDER_LABELS[loggingIn]}` } : current ? { state: 'ready', text: 'Ready' } : { state: 'off', text: 'Not signed in' },
     busy, canNew: !busy && !!session?.messages.length,
+    work: {
+      agents: agents.list().slice().sort((a, b) => (b.started ?? 0) - (a.started ?? 0)).map((a) => ({
+        id: a.id, title: a.title, type: a.type, specialist: a.subLabel ?? null, state: a.state, step: a.step ?? '', started: a.started ?? null, ended: a.ended ?? null,
+        approval: a.ask?.question ?? null, reason: a.reason ?? null, outcome: a.result?.outcome ?? null,
+        files: (a.result?.files ?? []).map(({ name, rel, what, dir }) => ({ name, rel, what, dir: !!dir })),
+      })),
+      jobs: listJobs().map((j) => ({ id: j.id, title: j.title, paused: !!j.paused, next: j.paused ? 'Paused' : j.due != null ? fmtWhen(j.due) : 'No next run', repeat: j.repeat ? repeatLabel(j.repeat) : '', lastRunAt: j.lastRunAt, lastAgentId: j.lastAgentId, lastError: j.lastError, runs: j.runs ?? 0 })),
+      errors: config.recentActivity === false ? [] : activity.recent.filter((r) => r.kind === 'bad').slice(0, 8),
+    },
+    screenAccess: config.screenAccess !== false && !config.emergencyStopped, memoryEnabled: config.memoryEnabled !== false, backgroundAgents: config.backgroundAgents !== false && !config.emergencyStopped, emergencyStopped: !!config.emergencyStopped,
+    trading: {
+      ready: tradingReady, problem: tradingProblem, data: ledger,
+      reports: ledger ? {
+        daily: tradingReport(ledger.transactions, { from: dayStart, to: now.getTime() }),
+        weekly: tradingReport(ledger.transactions, { from: weekStart, to: now.getTime() }),
+        monthly: tradingReport(ledger.transactions, { from: monthStart, to: now.getTime() }),
+      } : null,
+      marketAnalysis: config.tradingMarketAnalysis === true, alerts: config.tradingAlerts === true,
+      liveTrading: false, fnoTrading: false,
+      weeklyReport: config.tradingWeeklyReport === true, monthlyReport: config.tradingMonthlyReport === true, accuracyReport: config.tradingAccuracyReport === true,
+    },
     // The type-to-ask shortcut, for the Ask button's tooltip (none on Wayland).
     askKeys: HOTKEYS_OK ? writeSymbols() || null : null,
     // The Shortcuts page: the talk pairs, and the other shortcuts as people on this computer say them.
@@ -2415,13 +2496,13 @@ function panelState() {
     usage: today.requests ? today : null,
     usageHistory: usage.history(14),
     usageTotals: { week: usage.total(7), month: usage.total(30) },
-    facts: listFacts().slice().reverse().map((f) => ({ id: f.id, text: f.text })),
+    facts: listFacts().slice().reverse().map((f) => ({ id: f.id, text: f.text })), projects: listProjects(),
     jobs: listJobs().map(jobRow),
     connections: mcp.status().map((x) => ({ ...x, trust: config.mcpTrust?.[x.name] === 'always' ? 'always' : 'ask' })),
     trustAll: !!config.mcpTrustAll,
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description })), learnSkills: config.learnSkills !== false,
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${fmtWhen(c.due)}${c.repeat ? ` · repeats ${repeatLabel(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
-    look: config.look ?? 'classic', looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
+    look: config.look ?? 'classic', looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(), team: TEAM_PROFILES,
     size: sizeNow(), sizes: SIZES,
     replies: VOICE_ON() ? 'voice' : 'text', keepReplies: !!config.keepReplies, tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishLongModel: config.fishLongModel, fishLongAfter: config.fishLongAfter, fishLongAfters: FISH_LONG_AFTERS, fishLongApp: !!config.fishLongApp, fishVoice: config.fishVoices?.[config.look] ?? null, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
@@ -2500,7 +2581,7 @@ function onVoice(m) {
   if (m.type === 'voice_state' && m.state === 'listening' && m.mode === 'wake') startLive('wake');
   if (m.type === 'voice_state' && m.state === 'idle' && live.on && live.waiting) setTimeout(() => { if (live.on && live.waiting && !live.heard && !busy) endLive('quiet'); }, 800);
   if (m.type === 'voice_state' && m.state === 'listening') { interruptQuietly('listening'); speech.stop(); warmUp(); if (VOICE_ON()) speech.prewarm(); } // talking over it stops it
-  else if (m.type === 'voice_state' && m.state === 'processing') frontSoon = { at: Date.now(), p: whereNow() };
+  else if (m.type === 'voice_state' && m.state === 'processing') frontSoon = config.screenAccess !== false && !config.emergencyStopped ? { at: Date.now(), p: whereNow() } : null;
   else if (m.type === 'voice' && m.text?.trim()) {
     // Key release to the words arriving (mic tail and the recogniser finishing), to see what that step costs.
     if (typeof m.ms === 'number') logLine('voice_final', { ms: m.ms, via: String(m.via ?? ''), chars: m.text.trim().length });
@@ -2577,14 +2658,14 @@ function panelAsk({ id, text }) {
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) return reply('Enter a question of up to 2,000 characters.');
   if (busy || queued || loggingIn || onboarding || barAsk) return reply('Still busy. Try again in a moment.');
   if (!ensureModel()) { openPanel('model'); return reply('Sign in to an AI provider, then try again.'); }
-  frontSoon = { at: Date.now(), p: whereNow() };
+  frontSoon = config.screenAccess !== false && !config.emergencyStopped ? { at: Date.now(), p: whereNow() } : null;
   enqueue(text.trim());
   reply(null);
 }
 async function typeToAsk({ interrupt = false, value = '' } = {}) {
   warmUp();
   if (VOICE_ON()) speech.prewarm(); // the reply may be spoken: its socket opens while they type
-  frontSoon = { at: Date.now(), p: whereNow() }; // and the front window, as for talking
+  frontSoon = config.screenAccess !== false && !config.emergencyStopped ? { at: Date.now(), p: whereNow() } : null; // and the front window, as for talking
   const ctl = barAsk = new AbortController();
   const text = await ask({ placeholder: 'Ask me anything…', bar: true, ...(value ? { value } : {}) }, ctl.signal);
   if (barAsk === ctl) barAsk = null;
@@ -2606,6 +2687,7 @@ async function onMenu(id, via) {
     freshSession('new'); menu();
     say('Fresh start. What are we doing?', 'happy');
   } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
+  else if (id.startsWith('project:forget:')) { const removed = await forgetProject(id.slice(15)); panel(); if (removed) panelNote('Project memory deleted.'); }
   else if (id === 'panel') send({ type: 'panel_show' });
   else if (id === 'quit') send({ type: 'quit' });
   // The panel asks first in its own words, so this one doesn't ask again.
@@ -2689,6 +2771,7 @@ async function onMenu(id, via) {
   }
   else if (id.startsWith('size:') && SIZES.some(([s]) => s === id.slice(5))) { config.size = id.slice(5); saveConfig(); ui({ kind: 'size', size: config.size }); menu(); }
   else if (id.startsWith('look:')) setLook(id.slice(5));
+  else if (id.startsWith('team:introduce:')) introduceCharacter(id.slice(15));
   else if (id === 'replies:text') setReplies('text');
   else if (id === 'replies:voice') setReplies('voice');
   else if (id.startsWith('fishmodel:') && FISH_CHOICES.some((c) => c.id === id.slice(10))) {
@@ -2800,7 +2883,29 @@ async function onMenu(id, via) {
     say(config.lite ? 'Lite mode on. I\'ll stick to talking, your list, opening things and web search.' : 'Lite mode off. Everything\'s back on.', 'happy');
   }
   else if (id === 'notch_off' || id === 'notch_drop' || (id === 'notch_spread' && notchScreen)) { config.notch = id.slice(6); saveConfig(); notchUi(); voiceConfig(); menu(); }
+  else if (id === 'screenaccess') { if (config.emergencyStopped) return panelNote('Resume AI Actions in the Work Center first.'); config.screenAccess = config.screenAccess === false; saveConfig(); menu(); panel(); }
+  else if (id === 'memoryenabled') { config.memoryEnabled = config.memoryEnabled === false; saveConfig(); agentStale = true; menu(); panel(); }
+  else if (id === 'backgroundagents') { if (config.emergencyStopped) return panelNote('Resume AI Actions in the Work Center first.'); config.backgroundAgents = config.backgroundAgents === false; saveConfig(); panel(); }
+  else if (id === 'trading:analysis') { config.tradingMarketAnalysis = config.tradingMarketAnalysis !== true; saveConfig(); panel(); panelNote(config.tradingMarketAnalysis ? 'DeepSeek-only market analysis is enabled in settings, but no verified market-data connector is available yet.' : 'Market analysis is off.'); }
+  else if (id === 'trading:alerts') { config.tradingAlerts = config.tradingAlerts !== true; saveConfig(); panel(); panelNote(config.tradingAlerts ? 'Opportunity alerts are enabled as a preference; verified market data is not connected, so no alerts will be generated.' : 'Opportunity alerts are off.'); }
+  else if (id === 'trading:weekly') { config.tradingWeeklyReport = config.tradingWeeklyReport !== true; saveConfig(); panel(); }
+  else if (id === 'trading:monthly') { config.tradingMonthlyReport = config.tradingMonthlyReport !== true; saveConfig(); panel(); }
+  else if (id === 'trading:accuracy') { config.tradingAccuracyReport = config.tradingAccuracyReport !== true; saveConfig(); panel(); }
+  else if (id === 'trading:live' || id === 'trading:fno') { config.tradingLive = false; config.tradingFno = false; saveConfig(); panel(); panelNote('Live orders are unavailable: SIVA has no authenticated Groww order adapter. No order was sent.'); }
+  else if (id === 'trading:delete') {
+    if (!tradingReady) return panelNote(tradingProblem || 'Open the Trading page after its secure local store is ready.');
+    if (!tradingDeleteArmed) { tradingDeleteArmed = true; setTimeout(() => { tradingDeleteArmed = false; }, 10_000).unref?.(); return panelNote('Click Delete Trading History again within 10 seconds to confirm permanent deletion.', true); }
+    tradingDeleteArmed = false; await trading.deleteHistory(); panel(); panelNote('Trading history deleted.');
+  }
+  else if (id === 'resume_actions') { config.emergencyStopped = false; saveConfig(); panel(); logLine('emergency_stop', { resumed: true }); panelNote('AI Actions resumed. Screen access, background agents, and desktop automation remain off until you enable them.'); }
+  else if (id === 'emergency_stop') {
+    endLive('emergency stop'); holdWake(false); controller?.abort(); speech.stop(); ink.stop(true);
+    config.allowActions = false; config.screenAccess = false; config.backgroundAgents = false; config.emergencyStopped = true; agents.setAllow(false);
+    const stopping = agents.cancelAll(); saveConfig(); logLine('emergency_stop', { agents: stopping.length }); menu(); panel();
+    panelNote(stopping.length ? `New screen and desktop actions are disabled. Stop requested for ${stopping.length} background task${stopping.length === 1 ? '' : 's'}; waiting for each process to exit.` : 'New screen, desktop, and background actions are disabled.');
+  }
   else if (id === 'actions') {
+    if (config.emergencyStopped) return panelNote('Resume AI Actions in the Work Center first.');
     config.allowActions = !config.allowActions; agents.setAllow(config.allowActions); saveConfig(); menu(); // live section picks this up
     say(config.allowActions ? 'File edits and commands are on. I promise to be careful.' : 'File edits and commands are off. Hands to myself!', config.allowActions ? 'determined' : 'happy');
   } else if (id === 'skipallow') {
@@ -2845,10 +2950,12 @@ async function onMenu(id, via) {
 let snap = null;
 async function areaSnap() {
   if (!SNAP_OK || snapping) return;
+  if (config.screenAccess === false || config.emergencyStopped) return panelNote('Screen Assistance is off. Enable it in Privacy & Permissions before selecting an area.');
   snapping = true;
   const file = path.join(os.tmpdir(), `sidekick-area-${Date.now()}.png`);
   try {
     const res = await hands('select', file);
+    if (config.screenAccess === false || config.emergencyStopped) return;
     if (res.cancelled) return;
     await fitImage(file);
     snap = { image: await imageBlock(file, 'image/png'), at: Date.now() };
@@ -2976,6 +3083,7 @@ function obState() {
     voiceModel: NEEDS_MODEL ? { status: voiceModel.status, done: voiceModel.done, total: voiceModel.total, error: voiceModel.error, size: sizeLabel() } : null,
     filesAsked: config.filesAsked,
     look: config.look ?? 'classic',
+    looks: LOOKS.map(([id, label]) => [id, label]), lookGreetings: LOOK_GREETINGS,
     size: sizeNow(),
     replies: VOICE_ON() ? 'voice' : 'text', // voice only when it can really speak: a service picked without its key yet shows as text
     tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
@@ -3048,12 +3156,19 @@ async function onGuide(m) {
 }
 
 // ---------- main ----------
-createInterface({ input: process.stdin }).on('line', (line) => {
+createInterface({ input: process.stdin }).on('line', async (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
   else if (m.type === 'panel_ask') panelAsk(m);
-  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); }
+  else if (m.type === 'trading_add') {
+    if (!tradingReady) panelNote(tradingProblem || 'Trading history is still locked.', true);
+    else {
+      try { const saved = await trading.addTransaction({ ...m.transaction, source: 'manual' }); panel(); panelNote(`${saved.symbol} ${saved.side} record saved as unverified. It is excluded from P&L.`); }
+      catch (e) { panelNote(String(e?.message ?? e).slice(0, 300), true); }
+    }
+  }
+  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal(), openTradingStore()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
   else if (m.type === 'panel_closed') { panelOpen = false; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
   else if (m.type === 'panel_key' && typeof m.provider === 'string' && typeof m.key === 'string') {
@@ -3220,7 +3335,7 @@ function jobRow(j) {
   return { id: j.id, title: j.title, paused: !!j.paused, next: j.paused ? 'Paused' : j.due != null ? fmtWhen(j.due) : 'No next run', repeat: j.repeat ? repeatLabel(j.repeat) : '', last, bad: !!j.lastError || a?.state === 'failed' };
 }
 async function jobTick() {
-  if (onboarding) return;
+  if (onboarding || config.backgroundAgents === false || config.emergencyStopped) return;
   for (const j of await takeDueJobs()) await runJob(j);
 }
 // Like the reminders: sleeps until the next job is due, capped at a minute so sleep and clock changes are noticed.

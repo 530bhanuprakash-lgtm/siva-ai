@@ -220,7 +220,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
     warmTimer = null;
   }
   // A reply in VoiceStudio: its socket opens now, one request per sentence, played as each streams in.
-  function startLocal() {
+  function startLocal(requestedVoice = localVoice) {
     stopAll();
     lastReq = now(); keepWarm();
     const id = `s${++seq}`, said = [], t0 = Date.now();
@@ -240,7 +240,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
       abort() { if (done) return; finish(); v?.abort(); },
     };
     v = new LocalVoiceImpl({
-      voice: localVoice,
+      voice: requestedVoice,
       onAudio: (pcm, rate) => {
         if (done) return;
         if (!heard) { heard = true; log('speech_first_audio', { id, provider: 'voicestudio', ms: Date.now() - t0 }); if (local && !local.ok) checkLocal(); } // working again: refresh the panel's status
@@ -255,7 +255,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
         finish();
       },
     });
-    log('speech_start', { id, provider: 'voicestudio', voice: localVoice });
+    log('speech_start', { id, provider: 'voicestudio', voice: requestedVoice });
     v.open?.(); // opening costs a moment: do it while the model thinks
     current = me;
     return me;
@@ -298,9 +298,10 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
 
   /** A new reply's voice, its socket opening now. say(sentence) as they come, then end(). long: a reply that's long by
    *  its kind (one the app starts itself, when the user chose so) is in the long-reply model from the start. */
-  function start({ long: allLong = false } = {}) {
-    if (localOn) return startLocal();
+  function start({ long: allLong = false, voice: requestedVoice = null } = {}) {
+    if (localOn) return startLocal(requestedVoice ?? localVoice);
     if (!key) return null;
+    const replyVoice = requestedVoice || voice;
     stopAll();
     backToPick();
     const id = `s${++seq}`, said = [], to = longNow();
@@ -358,7 +359,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
     const toLong = () => {
       log('speech_long', { id, model: to.model, bytes });
       if (!leg.length) { v.abort(); startLeg(to.model); return; }
-      ahead = { v: new P.Voice({ key, voice, model: to.model, onAudio() {}, onEnd() {}, onError() {} }).open(), held: [] };
+      ahead = { v: new P.Voice({ key, voice: replyVoice, model: to.model, onAudio() {}, onEnd() {}, onError() {} }).open(), held: [] };
       legEnded = true; v.end();
     };
     const startLeg = (m, sentences = [], socket = null) => {
@@ -413,9 +414,9 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
       };
       // A leg's first try takes the socket opened ahead for it: for the reply's first leg the one opened while they were
       // talking, if it's still the one this reply needs; for a long reply's rest the one opened at the switch.
-      const warm = socket ?? (tries === 1 && mine === 1 ? takePrewarm(m) : null);
+      const warm = socket ?? (replyVoice === voice && tries === 1 && mine === 1 ? takePrewarm(m) : null);
       if (warm?.rebind(cbs)) v = warm;
-      else { warm?.abort?.(); v = new P.Voice({ key, voice, model: m, ...cbs }).open(); }
+      else { warm?.abort?.(); v = new P.Voice({ key, voice: replyVoice, model: m, ...cbs }).open(); }
     };
     const first = allLong && to ? to.model : model;
     log('speech_start', { id, model: first, ...(to && first !== to.model ? { long: to.model, after: to.after } : {}) });

@@ -417,14 +417,15 @@
   function sentinel(p, a) {
     const { c, draw, line, glow, dot, linear } = p;
     const { t, talk, lx, ly, tilt, edge, pen, fine, listen, think, open } = a;
-    const alloy = linear(-58, -21, 52, 31, ice, steel, ocean, glass, slate, ink);
-    const crown = linear(12, -92, -9, 6, steel, ice, steel, slate, glass);
+    const optic = '#ff304d', opticDeep = '#a71331', chrome = '#b9c4c8';
+    const alloy = linear(-58, -21, 52, 31, ice, steel, ocean, chrome, slate, ink);
+    const crown = linear(12, -92, -9, 6, steel, ice, steel, slate, chrome);
     const facet = linear(19, -41, 58, 48, pearl, steel, slate, ink, steel);
     c.rotate(tilt * .7);
     if (!pen) {
       draw('M-73 65L-49 48L49 48L73 65L43 84L0 98L-43 84Z', alloy, ink, 4);
       draw('M-51 52L0 80L51 52L37 80L0 92L-37 80Z', ink, steel, 2);
-      line('M-39 72L0 88L39 72', teal, 3);
+      line('M-39 72L0 88L39 72', opticDeep, 3);
     }
     c.translate(lx * 5, ly * 4 + (pen ? 6 : -6));
     draw('M0 -87L44 -73L69 -43L64 21L37 60L17 78H-17L-37 60L-64 21L-69 -43L-44 -73Z', alloy, dark, edge + 5);
@@ -432,38 +433,38 @@
     for (const s of [-1, 1]) {
       c.save(); c.scale(s, 1);
       c.save(); c.rotate((listen ? .08 : 0) + .018 * a.sway);
-      draw('M49 -39L82 -76L77 -6L66 26L55 34Z', facet, glass, edge);
+      draw('M49 -39L82 -76L77 -6L66 26L55 34Z', facet, chrome, edge);
       draw('M61 -29L79 -60L69 -17L61 -3Z', ink);
-      line('M67 -26L75 -48', mint, 3); c.restore();
+      line('M67 -26L75 -48', optic, 3); c.restore();
       draw('M4 -15L11 -69L31 -85L57 -63L62 -37L37 -28Z', facet, dark, 2.6);
       draw('M15 -37L31 -80L47 -65L28 -62Z', crown);
       draw('M5 -10L22 -37L57 -52L48 -33L17 -12Z', alloy, ice, 1.8);
-      draw('M60 -21L54 3L32 20L21 47L33 54L56 29L65 -5Z', facet, glass, 2.6);
+      draw('M60 -21L54 3L32 20L21 47L33 54L56 29L65 -5Z', facet, chrome, 2.6);
       draw('M28 38L39 17L56 7L49 21Z', ink);
-      line('M37 29L49 15', teal, 2.7);
+      line('M37 29L49 15', opticDeep, 2.7);
       if (fine) {
         line('M53 -56L36 -48L29 -40M60 -10L55 9M57 25L43 41M68 -7L72 -19', ice, 1.5);
         dot(54, 14, 2.2, ice); dot(64, -33, 2.5, deep);
         for (let i = 0; i < 5; i++) { c.save(); c.translate(35 - 3 * i, 44 + 5 * i); line('M0 0L8 -6', steel, 2.3); c.restore(); }
       }
       c.save(); c.translate(0, -9); c.scale(1, Math.max(.23, open) * (pen ? 1.5 : 1));
-      glow(30, -1, 30, mint, .38 + talk * .38);
-      draw('M10 3L50 -12L42 1L23 7Z', pearl, mint, 3.4);
-      line('M13 3L58 -14', mint, 1.6); glow(28 + lx * s * 9, 1, 15, ice, .7); c.restore();
+      glow(30, -1, 30, optic, .38 + talk * .38);
+      draw('M10 3L50 -12L42 1L23 7Z', pearl, optic, 3.4);
+      line('M13 3L58 -14', optic, 1.6); glow(28 + lx * s * 9, 1, 15, ice, .7); c.restore();
       c.restore();
     }
     draw('M0 -91L26 -80L13 -38L0 -14L-13 -38L-26 -80Z', crown, dark, 2.5);
     draw('M0 -87L18 -76L5 -57L0 -24L-4 -55Z', alloy);
-    draw('M0 -68L6 -57L0 -38L-6 -57Z', ink); glow(0, -54, 14, teal, .5);
-    dot(0, -54, 3 + (think ? 1.5 * Math.sin(t * 6) : 0), mint);
+    draw('M0 -68L6 -57L0 -38L-6 -57Z', ink); glow(0, -54, 14, opticDeep, .5);
+    dot(0, -54, 3 + (think ? 1.5 * Math.sin(t * 6) : 0), optic);
     draw('M0 -19L17 12L23 36L0 23L-23 36L-17 12Z', alloy, ink, 2);
-    draw('M0 -14L8 14L0 20Z', glass);
+    draw('M0 -14L8 14L0 20Z', chrome);
     c.translate(0, talk * 6);
     draw('M-25 32L0 25L25 32L19 66L0 81L-19 66Z', facet, steel, edge);
     draw('M-22 35L0 28L22 35L14 54L0 64L-14 54Z', ink);
     for (let i = -2; i <= 2; i++) {
       const h = 15 - 3 * Math.abs(i) + talk * (4 + 5 * Math.cos(12 * t + i));
-      c.fillStyle = talk || !i ? mint : steel; c.fillRect(i * 6 - 1.7, 39 - talk * 3, 3.4, h);
+      c.fillStyle = talk || !i ? optic : steel; c.fillRect(i * 6 - 1.7, 39 - talk * 3, 3.4, h);
     }
     line('M-14 61L0 72L14 61', ice, 2);
   }

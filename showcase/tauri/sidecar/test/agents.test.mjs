@@ -247,6 +247,9 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   const openRule = (p, h, o) => checkOpen(String(p).replace(home, '/Users/ken'), '/Users/ken', o);
   const mk = () => createAgents({ fork, ui: (m) => events.push(m.e), config, root, userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => T });
   const mgr = mk();
+  config.allowAgents = () => false;
+  await assert.rejects(mgr.start({ type: 'researcher', title: 'Not allowed', brief: 'x' }), /Background agents are switched off/);
+  delete config.allowAgents;
   const tick = () => new Promise((r) => setTimeout(r, 400));
   const lastOf = (type) => events.filter((e) => e.type === type).at(-1);
   // Ending an agent writes its record before it's reported, which can take longer than a tick on a slow disk (Windows CI).

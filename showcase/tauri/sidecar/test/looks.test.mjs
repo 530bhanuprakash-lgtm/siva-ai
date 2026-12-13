@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_VOICE } from '../fish.mjs';
@@ -6,9 +6,15 @@ import { DEFAULT_VOICE } from '../fish.mjs';
 // Every look the app offers has a drawing and its voice; the setup guide offers the same looks.
 const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
 const side = src('../sidekick.mjs'), guide = src('../../../onboarding/onboarding.js');
-const looks = [...side.slice(side.indexOf('const LOOKS = ['), side.indexOf('];', side.indexOf('const LOOKS = ['))).matchAll(/\['(\w+)', '([^']+)', (DEFAULT_VOICE|'(\w+)')\]/g)];
-assert.deepEqual(looks.map((m) => m[1]), ['classic', 'jarvis', 'glayos', 'ultren', 'anime', 'sarah', 'adrian', 'rita']);
-const voices = Object.fromEntries(looks.map((m) => [m[1], m[4] ?? null]));
+const registry = JSON.parse(src('../../../characters.json'));
+assert.deepEqual(registry.map(({ id }) => id), ['classic', 'jarvis', 'glayos', 'ultren', 'anime', 'sarah', 'adrian', 'rita']);
+assert.deepEqual(registry.map(({ name }) => name), ['SIVA', 'JARVIS', 'Neo', 'Ultron', 'Anime Girl', 'Saras', 'Athar', 'Nyra']);
+assert.equal(new Set(registry.map(({ instruction }) => instruction)).size, registry.length, 'profiles have distinct instructions');
+assert.ok(registry.every(({ personality, strengths, tasks, communication, example, introduction }) => personality && strengths.length && tasks.length && communication && example && introduction), 'each team profile is complete');
+assert.match(registry.find((c) => c.name === 'Anime Girl').instruction, /Blender, FreeCAD or Fusion 360/);
+assert.ok(registry.find((c) => c.name === 'Neo').tasks.some((x) => /KiCad, EAGLE and Fusion Electronics/.test(x)));
+const looks = registry.map(({ id, name }) => [null, id, name]);
+const voices = Object.fromEntries(registry.map(({ id, voice }) => [id, voice]));
 assert.equal(voices.classic, null, 'Siva uses DEFAULT_VOICE');
 assert.equal(DEFAULT_VOICE, '2680da81de8348a68e1f4dbaa79272f1');
 assert.equal(voices.jarvis, 'e13fa398a7f445a685316a3de6089ce7');
@@ -25,7 +31,7 @@ for (const [, id, label] of looks) assert.ok(guide.includes(`['${id}', '${label}
 // Spoken greetings match the setup guide; the Settings header only waves.
 {
   const obj = (text, name) => new Function(`return ${text.match(new RegExp(`const ${name} = (\\{[^}]*\\})`))[1]}`)();
-  const said = obj(side, 'LOOK_GREETINGS');
+  const said = Object.fromEntries(registry.map(({ id, greeting }) => [id, greeting]));
   assert.deepEqual(Object.keys(said), looks.map((m) => m[1]), 'a greeting for every look');
   const panel = src('../../../panel/panel.js');
   const react = new Function('avatar', 'state', 'seen', 'quip', `${panel.match(/function react\(\) \{[\s\S]*?\n  \}/)[0]}\nreact();`);
@@ -45,7 +51,8 @@ for (const [, id, label] of looks) assert.ok(guide.includes(`['${id}', '${label}
   assert.match(set, /if \(changed && VOICE_ON\(\) && !busy\)/, 'only for a new look, with voice on, and not over a reply');
   assert.match(set, /v\.say\(LOOK_GREETINGS\[l\]\)/);
   // Each talks its own way, in the full prompt and in Lite mode, and the prompt names every look.
-  assert.deepEqual(Object.keys(obj(side, 'LOOK_STYLE')), looks.map((m) => m[1]), 'a talking style for every look');
+  assert.match(side, /const LOOK_STYLE = Object\.fromEntries\(CHARACTER_REGISTRY\.map/);
+  assert.ok(registry.every(({ instruction }) => instruction.length > 50), 'each look has a character prompt');
   assert.match(side, /Personality: \$\{LOOK_STYLE\[config\.look\] \?\? LOOK_STYLE\.classic\}/);
   assert.match(side, /style: LOOK_STYLE\[config\.look\]/);
   assert.match(side, /your name and your voice: \$\{LOOKS\.slice\(0, -1\)/);
@@ -90,6 +97,21 @@ for (const who of ['anime', 'sarah', 'adrian', 'rita', 'ultren', 'glayos', 'ken'
   assert.ok(span < (size === 'default' ? 40 : 24), `${who} ${size} stays its size (${span})`);
 }
 assert.ok(!looks.some((m) => m[1] === 'ken'), 'Ken is not a pickable look');
+{
+  const panel = src('../../../panel/panel.js'), people = src('../../../siva/people.js');
+  assert.match(panel, /function teamPage\(\)/, 'Appearance includes the AI Team page');
+  assert.match(panel, /team:introduce:\$\{selected\.id\}/, 'profile introduction uses the sidecar menu bridge');
+  assert.match(panel, /fetch\('\.\.\/characters\.json'\)/, 'browser preview loads the shared profile registry');
+  assert.match(panel, /function projectList\(\)/, 'Memory includes project contexts');
+  assert.match(panel, /Export JSON/);
+  assert.match(panel, /function workCenter\(\)/, 'the panel contains the Work Center');
+  assert.match(panel, /Stop AI Actions/, 'the Work Center exposes emergency stop');
+  assert.match(panel, /Screen assistance/, 'Privacy & Permissions exposes screen access');
+  assert.match(side, /agents\.cancelAll\(\)/, 'emergency stop cancels running background agents');
+  assert.match(side, /config\.emergencyStopped = true/, 'emergency stop persists a halt state');
+  const ultron = people.slice(people.indexOf('function sentinel('), people.indexOf('\n  function ', people.indexOf('function sentinel(') + 1));
+  assert.match(ultron, /const optic = '#ff304d'/, 'Ultron uses the refreshed red optic palette');
+}
 console.log('looks tests: passed');
 
 // Regression: a selected stage canvas showed as a grey box around the Siva (WebKit tints selected canvases).

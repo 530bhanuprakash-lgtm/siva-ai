@@ -17,6 +17,7 @@ import { addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeat
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
+import { blocksTradingBrokerAction } from './trading.mjs';
 
 const HOME = os.homedir();
 // Zod runs a list's length checks on text too ("expected string to have <=40 characters"): only on lists.
@@ -346,7 +347,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Siva isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {} }) {
+export function createTools({ allowActions, allowScreen = () => true, actionsHalted = () => false, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Siva isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {} }) {
   // Relative paths (and run_command) start in workdir: ~/Siva for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
   const where = workdir === HOME ? "the user's home folder" : `its working folder (${workdir})`;
@@ -384,6 +385,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     // its bubble sits on the spot being clicked. Window commands move or focus things too; the read-only ones don't.
     const wmAction = args[0] === 'wm' ? (() => { try { return JSON.parse(args[1]).action; } catch { return null; } })() : null;
     const acting = args[0] === 'act' || (args[0] === 'wm' && !['list', 'monitors', 'workspaces'].includes(wmAction));
+    if (acting && actionsHalted()) throw new Error('AI Actions are stopped. Resume them in the Work Center before controlling apps.');
     if (acting) ui({ kind: 'hands', on: true });
     // While it acts, the Sidekick hops to where each step lands. Only the spot is passed on, never what is typed.
     const onLine = acting ? (line) => {
@@ -411,6 +413,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     return res;
   }
   async function readWindow(target = 'front') {
+    if (!allowScreen()) throw new Error('Screen access is off. Enable Screen Assistance in Privacy & Permissions before reading windows.');
     const t = String(target || 'front');
     const read = () => Promise.all([hands('ui', t === 'front' ? 'front' : t.startsWith('window:') ? t : `app:${t}`), hands('windows').catch(() => null)]);
     const [res, all] = await read().catch(async (err) => {
@@ -461,6 +464,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // target: "screen", "front" (the window you're working in), an app name ("browser", "Safari", "Figma"),
   // or "window:<id>" from list_windows. Apps that are open but hidden or minimised are brought forward.
   async function screenshot({ target = 'screen' } = {}, ctx) {
+    if (!allowScreen()) throw new Error('Screen access is off. Enable Screen Assistance in Privacy & Permissions before taking a screenshot.');
     const file = path.join(os.tmpdir(), `sidekick-${Date.now()}.jpg`);
     // Windows without the helper (or when it fails on the whole screen): PowerShell's screenshot below.
     const viaHands = CAN_RUN;
@@ -904,7 +908,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       {
         name: 'list_windows', description: 'List every open app window grouped by workspace, with the current workspace, fullscreen and floating state, and the frontmost app.',
         parameters: z.object({}),
-        execute: async () => formatWindows(await hands('windows')),
+        execute: async () => { if (!allowScreen()) throw new Error('Screen access is off. Enable Screen Assistance in Privacy & Permissions before listing windows.'); return formatWindows(await hands('windows')); },
       },
       ...(process.platform === 'linux' ? [{
         name: 'window_control',
@@ -968,8 +972,11 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         }),
         executionMode: 'sequential',
         execute: async ({ target = 'front', steps: given }, ctx) => {
+          if (!allowScreen()) throw new Error('Screen access is off. Enable Screen Assistance in Privacy & Permissions before controlling apps.');
           const asked = String(target || 'front');
           const steps = given.filter((s) => !['read_window', 'take_screenshot', 'screenshot'].includes(s.do));
+          const recentWindow = lastRead?.turn === turn ? `${lastRead.app ?? ''} ${lastRead.title ?? ''}` : '';
+          if (blocksTradingBrokerAction(`${asked} ${recentWindow}`, steps.some((s) => CHANGING.has(s.do)))) throw new Error('Groww interaction is disabled in this SIVA build. There is no dedicated authenticated order flow with a fresh confirmation showing symbol, side, quantity, estimated cost, and risks. No action was taken.');
           // Only reading steps (models sometimes send read_window here): read the window instead of failing the call.
           if (!steps.length) return readWindow(asked);
           if (!allowActions()) throw new Error(actionsOff);
@@ -1162,6 +1169,7 @@ Clears on dismissal, window change or next drawing. keep: true adds to existing 
       name: 'open', description: 'Open URL, path (file or folder) or app name. Links use default browser unless app specified (e.g. Safari).',
       parameters: z.object({ target: z.string(), app: z.string().optional() }),
       execute: async ({ target, app }) => {
+        if (actionsHalted()) throw new Error('AI Actions are stopped. Resume them in the Work Center before opening apps or files.');
         let t = String(target).trim();
         // A bare web address ("example.com", "www.bbc.co.uk/news") is a link, not an app name: it used to fail as
         // "Unable to find application named example.com" and cost a retry. App bundles ("Notes.app") stay apps.

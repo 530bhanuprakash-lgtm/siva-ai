@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createSpeaker, BEATS, bundledBeats, PROVIDERS, trimSilence, voiceProblemText } from '../speaker.mjs';
-import { FISH_MODELS } from '../fish.mjs';
+import { DEFAULT_VOICE, FISH_MODELS } from '../fish.mjs';
 import { readFileSync } from 'node:fs';
 
 // A FishVoice stand-in the test drives by hand.
@@ -38,6 +38,17 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(out.at(-1), { kind: 'speech', id: r.id, rate: 44100, pcm: Buffer.from([1, 0, 2, 0]).toString('base64') });
   v.onEnd();
   assert.deepEqual(out.at(-1), { kind: 'speech', id: r.id, end: true, chars: 3 }, 'a whole reply says how much it said');
+}
+{ // A character introduction can use its profile voice without changing the user's default voice.
+  const { sp } = setup();
+  sp.setKey('k'); await tick();
+  const original = DEFAULT_VOICE;
+  const r = sp.start({ voice: 'character-profile-voice' });
+  assert.equal(made.at(-1).voice, 'character-profile-voice');
+  r.abort();
+  const next = sp.start();
+  assert.equal(made.at(-1).voice, original, 'the next reply returns to the configured default');
+  next.abort();
 }
 { // No credit → the free model.
   const { sp } = setup({ ok: true, credit: 0 });

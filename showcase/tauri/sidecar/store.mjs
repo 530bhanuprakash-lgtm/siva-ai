@@ -227,7 +227,7 @@ export function applyFold(messages, plan, summary) {
 
 /** Short id with a prefix, guaranteed not to clash with any commitment or fact already stored. */
 function newId(prefix) {
-  const taken = new Set([...loadMemory().commitments, ...loadMemory().facts].map((x) => x.id));
+  const taken = new Set([...loadMemory().commitments, ...loadMemory().facts, ...(loadMemory().projects ?? [])].map((x) => x.id));
   for (;;) { const id = `${prefix}${randomBytes(3).toString('hex')}`; if (!taken.has(id)) return id; }
 }
 
@@ -245,6 +245,7 @@ const loadMemory = () => {
   memory = m?.version === 1 && Array.isArray(m.commitments) ? m : { version: 1, commitments: [] };
   memoryTrusted = memory === m || !had;
   if (!Array.isArray(memory.facts)) memory.facts = []; // added later: older files have no facts yet
+  if (!Array.isArray(memory.projects)) memory.projects = []; // structured project context; old memory files remain valid
   return memory;
 };
 const saveMemory = () => (memoryReadOnly ? Promise.resolve() : writeJson(MEMORY, memory, { backup: true }));
@@ -535,6 +536,56 @@ export async function forgetFact(id) {
   const [f] = facts.splice(i, 1);
   await saveMemory();
   return f;
+}
+
+// ---------- project memory (kept in the existing memory.json; old records and sync remain compatible) ----------
+
+const PROJECT_LIST_FIELDS = ['objectives', 'technology', 'files', 'milestones', 'pending', 'errors', 'decisions', 'nextSteps'];
+const cleanProjectText = (value, max = 1000) => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
+const cleanProjectList = (value) => [...new Set((Array.isArray(value) ? value : []).map((x) => cleanProjectText(x, 500)).filter(Boolean))].slice(0, 40);
+const projectHasCredential = (input) => /\b(?:password|passwd|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret)\s*[:=]/i.test(JSON.stringify(input))
+  || /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{20,})/.test(JSON.stringify(input));
+export const listProjects = () => loadMemory().projects.map((p) => ({ ...p, objectives: [...p.objectives], technology: [...p.technology], files: [...p.files], milestones: [...p.milestones], pending: [...p.pending], errors: [...p.errors], decisions: [...p.decisions], nextSteps: [...p.nextSteps] })).sort((a, b) => b.updatedAt - a.updatedAt);
+export const getProject = (id) => listProjects().find((p) => p.id === String(id) || p.name.toLowerCase() === String(id).trim().toLowerCase()) ?? null;
+export function pickProject(context = '') {
+  const words = new Set(String(context).toLowerCase().match(/[\p{L}\p{N}_.+-]{3,}/gu) ?? []);
+  const stop = new Set(['the', 'and', 'for', 'with', 'this', 'that', 'from', 'continue', 'project', 'help', 'about', 'please', 'siva']);
+  const terms = [...words].filter((w) => !stop.has(w));
+  if (!terms.length) return null;
+  const ranked = listProjects().map((p) => {
+    const title = p.name.toLowerCase(), corpus = [title, p.description, p.progress, ...PROJECT_LIST_FIELDS.flatMap((k) => p[k])].join(' ').toLowerCase();
+    const hits = terms.filter((w) => title.includes(w)), all = terms.filter((w) => corpus.includes(w));
+    return { project: p, score: hits.length * 4 + all.length };
+  }).sort((a, b) => b.score - a.score || b.project.updatedAt - a.project.updatedAt);
+  return ranked[0]?.score ? ranked[0].project : null;
+}
+
+/** Add or update one structured project without changing existing facts, commitments, or memory schema version. */
+export async function saveProject(input = {}) {
+  if (projectHasCredential(input)) throw new Error('Project memory cannot store passwords, API keys, or tokens.');
+  const m = loadMemory(), name = cleanProjectText(input.name, 100);
+  if (!name) throw new Error('A project name is required.');
+  let p = input.id ? m.projects.find((x) => x.id === String(input.id)) : m.projects.find((x) => x.name.toLowerCase() === name.toLowerCase());
+  if (!p) { p = { id: newId('p'), name, createdAt: Date.now() }; m.projects.push(p); }
+  p.name = name;
+  p.description = cleanProjectText(input.description ?? p.description, 2000);
+  p.progress = cleanProjectText(input.progress ?? p.progress, 2000);
+  for (const field of PROJECT_LIST_FIELDS) if (input[field] !== undefined) p[field] = cleanProjectList(input[field]); else if (!Array.isArray(p[field])) p[field] = [];
+  p.updatedAt = Date.now();
+  if (m.projects.length > 100) {
+    const oldest = m.projects.filter((x) => x.id !== p.id).sort((a, b) => a.updatedAt - b.updatedAt)[0];
+    if (oldest) m.projects = m.projects.filter((x) => x.id !== oldest.id);
+  }
+  await saveMemory();
+  return getProject(p.id);
+}
+
+export async function forgetProject(id) {
+  const m = loadMemory(), p = getProject(id);
+  if (!p) return false;
+  m.projects = m.projects.filter((x) => x.id !== p.id);
+  await saveMemory();
+  return true;
 }
 
 /** Open commitments whose time has come and that haven't been reminded yet. Marks them reminded; plain

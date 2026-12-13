@@ -21,7 +21,7 @@
   let state = null, tab = 'home', deferred = false;
   // What's open in the panel itself: a key field (provider id, 'fish' or 'gemini'), the row action waiting for its
   // Confirm, each long list's page (pg) and how many rows fit on one (per, measured), Memory's tab and its search.
-  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set() };
+  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, rec: null, mtab: 'facts', projectId: null, tabs: {}, q: '', bindShown: new Set() };
   let armTimer = 0;
   const disarm = () => { clearTimeout(armTimer); if (ui.arm) { ui.arm = null; return true; } return false; };
 
@@ -434,6 +434,79 @@
       usageGroup(),
     ];
   }
+  function tradingPage() {
+    const t = state.trading ?? {}, data = t.data, reports = t.reports;
+    const field = (label, type, key, value = '', attrs = {}) => el('label', { className: 'trading-field' }, el('span', { textContent: label }), el('input', { type, value, 'data-k': key, ...attrs }));
+    const cards = (r) => el('div', { className: 'trading-cards' },
+      ...[['Verified buys', String(r.buys)], ['Verified sells', String(r.sells)], ['Turnover', r.turnover.toFixed(2)], ['Invested capital', r.investedCapital.toFixed(2)], ['Realized P&L', r.realizedPnl == null ? 'Unavailable' : r.realizedPnl.toFixed(2)], ['Unrealized P&L', r.unrealizedPnl == null ? 'Unavailable' : r.unrealizedPnl.toFixed(2)], ['Brokerage and charges', r.charges.toFixed(2)]].map(([k, v]) => el('div', { className: 'trading-card' }, el('span', { textContent: k }), el('strong', { textContent: v }))));
+    const download = () => {
+      if (!data) return;
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = `siva-trading-history-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+    return [
+      el('div', { className: 'mhead' }, el('h2', { textContent: 'Trading' }), btn('Export JSON', download, { disabled: !data, k: 'trading-export' })),
+      group('Record historical transaction', 'Manual entries are always unverified and excluded from P&L until an authenticated broker reconciliation is available.', null,
+        el('form', { className: 'trading-form', on: { submit: (e) => {
+          e.preventDefault(); const f = e.currentTarget, val = (k) => f.querySelector(`[data-k="${k}"]`).value;
+          send({ type: 'trading_add', transaction: { symbol: val('trading-symbol'), side: val('trading-side'), quantity: val('trading-quantity'), price: val('trading-price'), charges: val('trading-charges'), at: new Date(`${val('trading-date')}T12:00:00`).toISOString() } });
+          f.reset(); f.querySelector('[data-k="trading-date"]').value = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+        } } },
+          field('Symbol', 'text', 'trading-symbol', '', { required: true, maxLength: 24, autoComplete: 'off' }),
+          el('label', { className: 'trading-field' }, el('span', { textContent: 'Side' }), el('select', { 'data-k': 'trading-side' }, el('option', { value: 'buy', textContent: 'Buy' }), el('option', { value: 'sell', textContent: 'Sell' }))),
+          field('Quantity', 'number', 'trading-quantity', '', { min: '0.000001', step: 'any', required: true }),
+          field('Entry/exit price', 'number', 'trading-price', '', { min: '0.000001', step: 'any', required: true }),
+          field('Charges', 'number', 'trading-charges', '0', { min: '0', step: 'any', required: true }),
+          field('Transaction date', 'date', 'trading-date', new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10), { required: true }),
+          el('button', { className: 'px btn primary', type: 'submit', textContent: 'Save unverified entry' }))),
+      group('Trading permissions', 'A preference does not authorize a financial action. SIVA has no Groww order connector; live and F&O trading remain unavailable.', null,
+        toggle('DeepSeek-only market analysis', 'No verified market-data feed is connected yet.', !!t.marketAnalysis, () => act('trading:analysis'), 'trading:analysis'),
+        toggle('Opportunity alerts', 'No alerts are generated without verified market data.', !!t.alerts, () => act('trading:alerts'), 'trading:alerts'),
+        el('div', { className: 'setting' }, el('span', {}, 'Live trading', el('small', { textContent: 'Unavailable until an authenticated Groww order integration is verified.' })), el('button', { className: 'px switch', type: 'button', role: 'switch', 'aria-checked': 'false', disabled: true })),
+        el('div', { className: 'setting' }, el('span', {}, 'F&O trading', el('small', { textContent: 'Off and unavailable; derivatives orders are not supported.' })), el('button', { className: 'px switch', type: 'button', role: 'switch', 'aria-checked': 'false', disabled: true }))),
+      group('Automatic report preferences', 'These preferences are saved. Scheduled report generation is not connected yet.', null,
+        toggle('Automatic weekly report', null, !!t.weeklyReport, () => act('trading:weekly'), 'trading:weekly'),
+        toggle('Automatic monthly report', null, !!t.monthlyReport, () => act('trading:monthly'), 'trading:monthly'),
+        toggle('Prediction accuracy report', null, !!t.accuracyReport, () => act('trading:accuracy'), 'trading:accuracy')),
+      !data ? group('Encrypted local history', null, null, el('p', { className: t.problem ? 'bad' : 'why', textContent: t.problem ? `Trading history is locked: ${t.problem}` : 'Opening the secure store…' }))
+        : group('Daily report', 'Only verified transactions count. Turnover, invested capital, and profit/loss are separate.', null, cards(reports.daily)),
+      data ? group('Weekly report', null, null, cards(reports.weekly)) : null,
+      data ? group('Monthly report', null, null, cards(reports.monthly)) : null,
+      data ? group('History and prediction review', `Stored ${data.counts.transactions} transactions, ${data.counts.analyses} DeepSeek analyses, and ${data.counts.approvals} approval outcomes. ${reports.monthly.excludedUnverified} transaction records are excluded as unverified.`, null,
+        ...(data.transactions.length ? data.transactions.slice(-10).reverse().map((x) => el('article', { className: 'work-task' }, el('strong', { textContent: `${x.symbol} ${x.side} · ${x.quantity} @ ${x.price}` }), el('small', { className: 'why', textContent: `${new Date(x.at).toLocaleString()} · ${x.status}` }))) : [el('p', { className: 'empty', textContent: 'No transaction records yet.' })]),
+        el('p', { className: 'why', textContent: `${data.predictions.filter((x) => x.verified).length} verified prediction outcomes. Accuracy is unavailable until predictions can be matched with verified outcomes.` }),
+        btn('Delete Trading History', () => act('trading:delete'), { kind: 'danger', k: 'trading:delete' })) : null,
+      t.problem ? group('Secure store unavailable', null, null, el('p', { className: 'bad', textContent: t.problem })) : null,
+    ];
+  }
+  function workCenter() {
+    const work = state.work ?? { agents: [], jobs: [], errors: [] };
+    const active = work.agents.filter((a) => ['working', 'waiting'].includes(a.state));
+    const finished = work.agents.filter((a) => !['working', 'waiting'].includes(a.state)).slice(0, 12);
+    const task = (a) => el('article', { className: `work-task ${a.state}` },
+      el('div', { className: 'work-task-head' }, el('h3', { textContent: a.title }), el('span', { className: `work-state ${a.state}`, textContent: a.state === 'waiting' ? 'Waiting for approval' : a.state[0].toUpperCase() + a.state.slice(1) })),
+      el('p', { className: 'why', textContent: `${a.specialist ? `${a.specialist} · ` : ''}${a.type} · started ${ago(a.started)}` }),
+      a.step ? el('p', { textContent: a.step }) : null,
+      a.approval ? el('div', { className: 'work-approval' }, el('p', { textContent: a.approval }),
+        btn('Allow', () => send({ type: 'agent_answer', id: a.id, allow: true }), { kind: 'primary', k: `agent:allow:${a.id}` }),
+        btn('Decline', () => send({ type: 'agent_answer', id: a.id, allow: false }), { k: `agent:decline:${a.id}` })) : null,
+      a.outcome ? el('p', { textContent: a.outcome }) : null,
+      a.reason ? el('p', { className: 'bad', textContent: a.reason }) : null,
+      a.files?.length ? el('div', { className: 'work-files' }, el('h4', { textContent: 'Generated files' }), a.files.map((f) => btn(f.name, () => send({ type: 'agent_open', id: a.id, path: f.rel }), { k: `agent:file:${a.id}:${f.rel}`, aria: `Open ${f.name}` }))) : null,
+      ['working', 'waiting'].includes(a.state) ? btn('Stop task', () => send({ type: 'agent_stop', id: a.id }), { kind: 'ghost', k: `agent:stop:${a.id}` }) : null);
+    const jobs = work.jobs.length ? work.jobs.map((j) => el('li', { className: 'work-job' },
+      el('strong', { textContent: j.title }), el('span', { textContent: `${j.paused ? 'Paused' : `Next: ${j.next}`}${j.repeat ? ` · ${j.repeat}` : ''}` }),
+      el('small', { className: j.lastError ? 'bad' : '', textContent: j.lastError ? `Last run failed: ${j.lastError}` : j.runs ? `${j.runs} run${j.runs === 1 ? '' : 's'} · last ${ago(j.lastRunAt)}` : 'Not run yet' }))) : [el('li', { textContent: 'No scheduled tasks.' })];
+    return [
+      el('div', { className: 'mhead' }, el('h2', { textContent: 'SIVA AI Work Center' }), state.emergencyStopped
+        ? btn('Resume AI Actions', () => act('resume_actions'), { kind: 'primary', k: 'resume_actions' })
+        : btn('Stop AI Actions', () => act('emergency_stop'), { kind: 'danger', k: 'emergency_stop' })),
+      group('Active tasks', `${active.length} active`, null, ...(active.length ? active.map(task) : [el('p', { className: 'empty', textContent: 'No tasks are running.' })])),
+      group('Recent tasks', 'Actual background-agent results and output files.', null, ...(finished.length ? finished.map(task) : [el('p', { className: 'empty', textContent: 'No completed tasks yet.' })])),
+      group('Scheduled tasks', null, null, el('ul', { className: 'work-jobs' }, jobs)),
+      work.errors.length ? group('Recent errors', null, null, el('ul', { className: 'work-errors' }, work.errors.map((e) => el('li', {}, el('span', { textContent: e.text }), el('small', { textContent: ago(e.at) }))))) : null,
+    ];
+  }
   // Tokens used over time: today's input, output and cache hits, the last week as bars, and the 7- and 30-day
   // totals. From usage.jsonl in the data folder, which only ever holds counts and timings.
   function usageGroup() {
@@ -539,15 +612,40 @@
   }
 
   // ---------------------------------------------------------------- Memory
-  // Two tabs, What I remember and Commitments, each a page at a time; Get to know me at the end of the tab row.
+  // User facts, project context and commitments share the existing Memory page and storage controls.
   function memory() {
-    const on = ui.mtab === 'commits' ? 'commits' : 'facts';
+    const on = ['commits', 'projects'].includes(ui.mtab) ? ui.mtab : 'facts';
     return [
       el('div', { className: 'mhead' },
-        tabRow('Memory', 'mem-panel', [['facts', 'What I remember'], ['commits', 'Commitments']], on, (id) => { ui.mtab = id; }),
+        tabRow('Memory', 'mem-panel', [['facts', 'What I remember'], ['projects', 'Projects'], ['commits', 'Commitments']], on, (id) => { ui.mtab = id; }),
         link('Get to know me', () => act('intro', true), { k: 'intro', disabled: state.intro })),
-      ...(on === 'commits' ? commitList() : factList()),
+      ...(on === 'commits' ? commitList() : on === 'projects' ? projectList() : factList()),
     ];
+  }
+  function projectList() {
+    const projects = state.projects ?? [];
+    if (!projects.some((p) => p.id === ui.projectId)) ui.projectId = projects[0]?.id ?? null;
+    const selected = projects.find((p) => p.id === ui.projectId);
+    const grid = el('div', { className: 'project-list' }, projects.map((p) => el('button', {
+      type: 'button', className: 'project-row', 'aria-pressed': String(p.id === selected?.id), 'data-k': `project:${p.id}`,
+      on: { click: () => { ui.projectId = p.id; render(`project:${p.id}`); } },
+    }, el('strong', { textContent: p.name }), el('span', { textContent: p.progress || p.description || 'No summary saved yet.' }))));
+    const detail = selected ? el('div', { className: 'project-detail' },
+      el('h2', { textContent: selected.name }),
+      selected.description ? el('p', { textContent: selected.description }) : null,
+      selected.progress ? el('p', {}, el('strong', { textContent: 'Current progress: ' }), selected.progress) : null,
+      ...[['Objectives', selected.objectives], ['Technology', selected.technology], ['Important files', selected.files], ['Milestones', selected.milestones], ['Pending work', selected.pending], ['Known errors', selected.errors], ['Decisions', selected.decisions], ['Next steps', selected.nextSteps]].filter(([, xs]) => xs?.length).map(([title, xs]) => el('section', {}, el('h3', { textContent: title }), el('ul', {}, xs.map((x) => el('li', { textContent: x }))))),
+      el('p', { className: 'why', textContent: `Updated ${new Date(selected.updatedAt).toLocaleString()}. Tell SIVA what changed to update this project context.` }),
+      el('div', { className: 'row-btns' }, btn('Export JSON', () => exportProject(selected), { k: `project:export:${selected.id}` }), armed('Delete', 'Confirm', `project:forget:${selected.id}`, `project:forget:${selected.id}`, `Delete project memory for ${selected.name}`))) : null;
+    return [
+      projects.length ? el('div', { className: 'group project-browser' }, grid, detail) : group('Project memory', 'No saved projects yet. Ask SIVA to remember project objectives, technology, progress, and next steps.', null),
+      el('p', { className: 'why', textContent: 'Project memory stays in this computer’s local memory file and is not included in memory sync.' }),
+    ];
+  }
+  function exportProject(project) {
+    const blob = new Blob([JSON.stringify(project, null, 2) + '\n'], { type: 'application/json' });
+    const url = URL.createObjectURL(blob), a = el('a', { href: url, download: `${project.name.replace(/[^\w.-]+/g, '-')}.json` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   // ---------------------------------------------------------------- Abilities
   // What I can do beyond talking, a tab each: skills I know, apps I'm connected to, and what I do on my own.
@@ -780,7 +878,7 @@
     const on = !!sa.on, hybridOn = !!(state.hybrid && state.hybrid.on);
     return el('div', { className: 'group' },
       el('div', { className: 'ghead' }, el('p', { className: 'wrap', textContent: 'Specialists I hand background work to.' })),
-      toggle('Use subagents', 'Up to three at once. They report back.', on, () => act('subagents'), 'subagents'),
+      toggle('AI Teamwork Mode', 'Specialists work in the background when requested, or proactively if Hand off is set to On its own too.', on, () => act('subagents'), 'subagents'),
       on ? el('div', { className: 'setting' },
         el('span', { id: 'lbl-delegate' }, 'Hand off'),
         picks('Hand off', [['ask', 'When I ask'], ['auto', 'On its own too']], sa.delegate ?? 'ask', (x) => act(`delegate_${x}`), 'delegate')) : null,
@@ -828,11 +926,13 @@
         toggle('Its models can see images', 'Most servers don\'t say, so tell me.', a.images, () => { a.images = !a.images; render(`img:${ADD}`); }, `img:${ADD}`)) : null);
   }
   function appearancePage() {
-    const tabs = [['look', 'Look'], ['size', 'Size']], t = pageTab('appearance', tabs);
+    const tabs = [['look', 'Look'], ['size', 'Size'], ['team', 'AI Team']], t = pageTab('appearance', tabs);
     const head = el('div', { className: 'mhead' }, tabRow('Appearance', 'look-panel', tabs, t, (id) => { ui.tabs.appearance = id; }));
     return [head, tabPanel('look-panel', t, t === 'look'
       ? group(`Look: ${state.name}`, 'Each look has its own voice.', null, lookTiles())
-      : group('Size on screen', null, null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS)))];
+      : t === 'size'
+        ? group('Size on screen', null, null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS))
+        : teamPage())];
   }
   // The looks as live tiles: each one's character, playing, at the size picked below. Kept between renders (a state update mustn't restart
   // them); hovering or focusing one makes it wave; picking it makes it cheer.
@@ -861,6 +961,40 @@
       return t.b;
     }));
     return g;
+  }
+  const teamTiles = new Map();
+  function teamPage() {
+    const profiles = state.team ?? [];
+    if (!profiles.length) return group('Meet Your AI Team', 'Character profiles are loading.', null);
+    if (!profiles.some((p) => p.id === ui.teamId)) ui.teamId = profiles.find((p) => p.id === state.look)?.id ?? profiles[0].id;
+    const selected = profiles.find((p) => p.id === ui.teamId) ?? profiles[0];
+    const grid = el('div', { className: 'team-grid', 'aria-label': 'SIVA character profiles' }, profiles.map((profile) => {
+      let tile = teamTiles.get(profile.id);
+      if (!tile) {
+        const cv = el('canvas', { 'aria-hidden': 'true' });
+        const button = el('button', { className: 'team-card', type: 'button', 'data-k': `team:${profile.id}` },
+          cv, el('span', { className: 'team-card-name', textContent: profile.name }), el('span', { className: 'team-card-tagline', textContent: profile.tagline }));
+        const avatar = liveSiva(cv, 104, 76, { look: profile.id, y: 0.55, form: state.size });
+        const wave = () => avatar?.act('wave');
+        button.addEventListener('pointerenter', wave);
+        button.addEventListener('click', () => { ui.teamId = profile.id; render(`team:${profile.id}`); });
+        tile = { button, avatar }; teamTiles.set(profile.id, tile); avatar?.appear('crt');
+      }
+      tile.avatar?.setForm(state.size);
+      tile.button.setAttribute('aria-pressed', String(profile.id === selected.id));
+      return tile.button;
+    }));
+    const list = (title, items) => el('div', { className: 'team-detail-block' }, el('h3', { textContent: title }), el('ul', {}, items.map((item) => el('li', { textContent: item }))));
+    const detail = el('div', { className: 'team-detail' },
+      el('p', { className: 'eyebrow', textContent: selected.tagline }),
+      el('h2', { textContent: selected.name }),
+      el('p', { className: 'team-personality', textContent: selected.personality }),
+      list('Strengths', selected.strengths), list('Good fit for', selected.tasks),
+      el('p', { className: 'team-communication', textContent: selected.communication }),
+      el('blockquote', { textContent: `“${selected.example}”` }),
+      el('p', { className: 'team-intro', textContent: selected.introduction }),
+      btn('Introduce Yourself', () => act(`team:introduce:${selected.id}`), { kind: 'primary', k: `team:introduce:${selected.id}` }));
+    return group('Meet Your AI Team', 'Choose a profile to learn what makes each character distinct. Your current assistant stays selected until you switch it in Look.', null, grid, detail);
   }
   // VoiceStudio on this computer: whether it's ready (or exactly why not), its engine, the voice, and Check again.
   function studioRows() {
@@ -1156,9 +1290,14 @@
             { off: 'I follow your cursor.', spread: 'I expand sideways from the notch.', drop: state.notchReal ? 'I drop down from the notch.' : 'I appear at the top of the screen.' })) : null,
         state.gameMode != null ? toggle('Game mode', 'I move to the edge in fullscreen games.', state.gameMode, () => act('gamemode'), 'gamemode') : null,
       ),
-      group('Permissions', null, null,
+      group('Privacy & Permissions', 'These controls are enforced by the sidecar. Screen access is on-demand only; SIVA does not watch continuously.', null,
+        toggle('Screen assistance', 'Allow screenshots and reading the active window when you ask.', state.screenAccess !== false, () => act('screenaccess'), 'screenaccess'),
+        state.voice ? toggle('Microphone and voice', 'Disable mic input, wake word, and spoken responses.', !!state.voice.on, () => act('voice'), 'voice') : null,
+        toggle('Optional memory', 'Pause saving and recalling personal facts and project context. Existing records stay available to view or delete.', state.memoryEnabled !== false, () => act('memoryenabled'), 'memoryenabled'),
+        toggle('Background agents', 'Allow explicitly requested or scheduled work to run in separate processes.', state.backgroundAgents !== false, () => act('backgroundagents'), 'backgroundagents'),
         toggle('Allow file edits and commands', null, state.actions, () => act('actions'), 'actions'),
         state.actions ? toggle('Skip Allow prompts', 'Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
+        el('p', { className: 'why', textContent: 'File and command access remains limited by safety checks. Connected services have separate approval controls under Abilities.' }),
         state.recentActivity != null ? toggle('Recent activity', 'Show history on Home until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
         state.learnSkills != null ? toggle('Learn skills', 'Save steps from successful long tasks.', state.learnSkills, () => act('learnskills'), 'learnskills') : null,
       ),
@@ -1227,7 +1366,7 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
+  const PANES = { home, work: workCenter, memory, trading: tradingPage, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
@@ -1446,6 +1585,8 @@
     const CLAUDE_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
     const s = {
       version: '0.9.0', os: /Win/.test(navigator.platform) ? 'win' : 'mac',
+      work: { agents: [], jobs: [], errors: [] }, screenAccess: true, memoryEnabled: true, backgroundAgents: true, emergencyStopped: false,
+      trading: { ready: true, data: { counts: { transactions: 0, analyses: 0, predictions: 0, approvals: 0 }, transactions: [], analyses: [], predictions: [], approvals: [] }, reports: Object.fromEntries(['daily', 'weekly', 'monthly'].map((k) => [k, { buys: 0, sells: 0, turnover: 0, investedCapital: 0, realizedPnl: null, unrealizedPnl: null, charges: 0, excludedUnverified: 0 }])) },
       status: { state: 'ready', text: 'Ready' }, busy: false, canNew: true,
       model: q.has('effort') ? { provider: 'local', id: 'local/gpu-box/qwen3', name: 'Qwen3', providerLabel: 'Local models' } : { provider: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', providerLabel: 'Anthropic' },
       providers: [
@@ -1558,6 +1699,9 @@
     if (q.get('from')) s.whatsNewFrom = q.get('from');
     if (q.get('tab')) setTimeout(() => { if (q.get('mtab')) ui.mtab = q.get('mtab'); if (q.get('atab')) ui.tabs.abilities = q.get('atab'); show(q.get('tab')); }, 0);
     setTimeout(() => window.__panel({ kind: 'state', state: s }), 0);
+    fetch('../characters.json').then((r) => r.ok ? r.json() : []).then((team) => {
+      if (Array.isArray(team)) { s.team = team; window.__panel({ kind: 'state', state: s }); }
+    }).catch(() => {});
     return async (cmd, args) => {
       if (cmd !== 'sidecar_send') return null;
       if (args.msg?.type === 'panel_ask') {
@@ -1611,6 +1755,14 @@
       if (id.startsWith('mcp:trust:')) { const [, , name, mode] = id.split(':'); s.connections = s.connections.map((x) => (x.name === name ? { ...x, trust: mode } : x)); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'mcp:trustall') { s.trustAll = !s.trustAll; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('look:')) { s.look = id.slice(5); s.name = s.looks.find(([v]) => v === s.look)?.[1] ?? s.name; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id === 'screenaccess') { s.screenAccess = !s.screenAccess; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id === 'memoryenabled') { s.memoryEnabled = !s.memoryEnabled; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id === 'backgroundagents') { s.backgroundAgents = !s.backgroundAgents; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id.startsWith('trading:') && s.trading) {
+        const key = { 'trading:analysis': 'marketAnalysis', 'trading:alerts': 'alerts', 'trading:weekly': 'weeklyReport', 'trading:monthly': 'monthlyReport', 'trading:accuracy': 'accuracyReport' }[id];
+        if (key) s.trading[key] = !s.trading[key];
+        setTimeout(() => window.__panel({ kind: 'state', state: s }), 120);
+      }
       return null;
     };
   }
