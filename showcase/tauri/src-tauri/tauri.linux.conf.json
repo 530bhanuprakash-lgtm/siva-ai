@@ -5,9 +5,9 @@
       "../dist/": "dist/"
     },
     "externalBin": [
-      "binaries/roamies-voice",
-      "binaries/roamies-hands",
-      "binaries/roamies-node"
+      "binaries/siva-voice",
+      "binaries/siva-hands",
+      "binaries/siva-node"
     ],
     "linux": {
       "appimage": {

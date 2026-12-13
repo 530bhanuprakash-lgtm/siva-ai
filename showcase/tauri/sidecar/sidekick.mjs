@@ -4,7 +4,7 @@
 //
 // in:  {type:'menu', id} {type:'answer', id, text} {type:'ui_ready'}
 // out: {type:'menu', items} {type:'ui', msg} {type:'overlays', ids}
-import { CONFIG_PATH, DATA_DIR, ROAMIES_DIR } from './datadir.mjs';
+import { CONFIG_PATH, DATA_DIR, SIVA_DIR } from './datadir.mjs';
 import { ApiChat, chatHistory, LOAD_TOOLS } from './chat.mjs';
 import { updateModelPicks } from './models.mjs';
 import { ClaudeCodeAgent, claudeCodeInstaller, closeSpare } from './claudecode.mjs';
@@ -62,7 +62,7 @@ import { openAuth, claudeLoginUrl, accountKeys, fallbackModel, keyCards, keyKind
 import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, toggleLocalThinking, withWindow } from './local.mjs';
 import { activityLogs, buildReport, redact, reportDir, reportName, reveal, run, scrubConfig, tail } from './diagnostics.mjs';
 import { detailsText, explain } from './errors.mjs';
-import { aboutRoamies } from './about.mjs';
+import { aboutSiva } from './about.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, skillIndex } from './skills.mjs';
@@ -97,14 +97,14 @@ const ob = (msg) => send({ type: 'onboard', msg });
 const say = (text, mood, speech) => (onboarding ? ob({ kind: 'say', text, mood }) : ui({ kind: 'say', text, mood, speech }));
 const sayOut = say;
 
-const VERSION = process.env.ROAMIES_VERSION || '0.0.0';
+const VERSION = process.env.SIVA_VERSION || '0.0.0';
 const UPDATE_REPO = '530bhanuprakash-lgtm/siva-ai';
 const HOME = os.homedir();
-// The chat works from ~/Roamies: commands run there and files given without a full path land there (Data/ and
+// The chat works from ~/Siva: commands run there and files given without a full path land there (Data/ and
 // Skills/ inside it stay write-protected by safety.mjs). Made up front so Claude Code always has a folder to start in.
-const WORKDIR = ROAMIES_DIR;
+const WORKDIR = SIVA_DIR;
 try { mkdirSync(WORKDIR, { recursive: true }); } catch (e) { console.error(`[workdir] couldn't make ${WORKDIR}: ${e.message}`); }
-// Settings, sessions, memory and logs are in ~/Roamies/Data (datadir.mjs; ROAMIES_DATA_DIR moves it for tests and
+// Settings, sessions, memory and logs are in ~/Siva/Data (datadir.mjs; SIVA_DATA_DIR moves it for tests and
 // benchmarks); sign-in stays in ~/.gg.
 // The only sign-ins: Claude runs through Claude Code (downloaded once, about 140 MB; it keeps the token, auth.json
 // a marker), ChatGPT is Continue with ChatGPT. Everything else, Kimi, Grok and Gemini included, takes an API key.
@@ -152,7 +152,7 @@ const DEFAULTS = {
   fishVoices: {}, // look → a Fish Audio voice ID the user pasted in Settings (else the look's own, LOOKS)
   geminiVoices: {}, // look → the Gemini voice it speaks in, where picked in the setup guide or the panel (else GEMINI_LOOK_VOICES)
   geminiModel: GEMINI_MODEL, // Flash Lite (quick, cheaper) or Flash (studio quality)
-  avatarPin: null, // where the user pinned the Roamie: {corner, x, y, margin}, or null to follow the cursor
+  avatarPin: null, // where the user pinned the Siva: {corner, x, y, margin}, or null to follow the cursor
 };
 const LINUX = process.platform === 'linux';
 // Linux: "x11" or "wayland" (the app says which). Wayland keeps apps from seeing the pointer over other apps and
@@ -165,11 +165,11 @@ const HOTKEYS_OK = hasHotkeys(process.platform, SESSION);
 const SIZES = [['default', 'Default'], ['small', 'Small'], ...(POINTER_OK ? [['cursor', 'Cursor']] : [])];
 const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'default');
 // What the sidekick looks like: the goo blob, JARVIS (a globe of light with a HUD reticle at cursor size) or
-// one of four characters, each with its own Fish Audio voice. Roamie's used to be JARVIS's, saved in every
+// one of four characters, each with its own Fish Audio voice. Siva's used to be JARVIS's, saved in every
 // config as fishVoice, so the voice comes from the look and that setting is no longer read. (With Gemini as the
 // voice, it's the one Gemini voice the user picked, whatever the look.)
 const LOOKS = [
-  ['classic', 'Roamie', DEFAULT_VOICE],
+  ['classic', 'Siva', DEFAULT_VOICE],
   ['jarvis', 'JARVIS', 'e13fa398a7f445a685316a3de6089ce7'],
   ['glayos', 'GlayOS', 'ee885900b0874d12b1c3439d1e56cc95'],
   ['ultren', 'Ultren', '06cfdb3653a4496983d6ad77f98cc184'],
@@ -182,7 +182,7 @@ const lookVoice = () => config.fishVoices?.[config.look] ?? (LOOKS.find(([id]) =
 // The look's voice with Gemini and with VoiceStudio: the user's pick for it, else its own default.
 const geminiVoice = () => config.geminiVoices?.[config.look] ?? GEMINI_LOOK_VOICES[config.look] ?? GEMINI_DEFAULT_VOICE;
 const studioVoice = () => config.studioVoices?.[config.look] ?? null;
-// Its name is its look's: Roamie, JARVIS, GlayOS, Ultren, Anime Girl, Sarah, Adrian or Rita X. Roamies is the app.
+// Its name is its look's: Siva, JARVIS, GlayOS, Ultren, Anime Girl, Sarah, Adrian or Rita X. Siva is the app.
 const nameOfLook = (look) => (LOOKS.find(([id]) => id === look) ?? LOOKS[0])[1];
 const lookName = () => nameOfLook(config.look);
 // What each says when it's picked, in its own voice (Settings and the setup guide show the same words).
@@ -254,7 +254,7 @@ async function voiceKey(id) {
   const shared = id === 'gemini' ? await brainGeminiKey() : null;
   return shared ? [shared, 'shared'] : [null, false];
 }
-const secrets = createSecrets({ hands: process.env.ROAMIES_HANDS || '', dataDir: DATA_DIR });
+const secrets = createSecrets({ hands: process.env.SIVA_HANDS || '', dataDir: DATA_DIR });
 let voiceProblemAt = 0;
 // Beats made on this computer (a Gemini voice's, or a Fish voice the app doesn't ship) are kept, so each voice
 // and model's are only made once.
@@ -368,7 +368,7 @@ const keysFromPanel = (m) => { const error = applyKeys(m); if (error) panelNote(
 const saveKeys = (k) => { config.keys = { ...k, write: k.write ?? 'off' }; saveConfig(); sendKeys(); menu(); };
 const sendKeys = () => send({ type: 'keybinds', ...keys(), write: HOTKEYS_OK ? keys().write : undefined });
 // How to talk, in a sentence: hold the keys, or on Wayland (where no app can watch the keyboard) press the shortcut
-// they bound to `roamies --talk`, which starts listening and sends on a second press or a pause.
+// they bound to `siva --talk`, which starts listening and sends on a second press or a pause.
 const talkHow = () => (HOTKEYS_OK ? `Hold ${talkWords().replace('+', ' and ')}` : 'Press your talk shortcut');
 const talkHowLong = () => (HOTKEYS_OK ? `${talkHow()} while you talk` : 'Press your talk shortcut, talk, then press it again (or just pause)');
 const MAC = process.platform === 'darwin';
@@ -385,19 +385,19 @@ const macVersion = (() => { if (!MAC) return ''; try { return execFileSync('sw_v
 const distro = (() => { if (!LINUX) return ''; try { return (/^PRETTY_NAME="?([^"\n]*)"?$/m.exec(readFileSync('/etc/os-release', 'utf8'))?.[1] ?? '').slice(0, 60); } catch { return ''; } })();
 const PLATFORM = platformLine(process.platform, { macVersion, arch: os.arch(), release: os.release(), session: SESSION, desktop: process.env.XDG_CURRENT_DESKTOP ?? '', distro });
 // Reading and working other apps, Ask About an Area, and circling while talking (see platform.mjs).
-const HANDS_OK = hasHands(process.platform, process.env.ROAMIES_HANDS);
-const SNAP_OK = canSnap(process.platform, process.env.ROAMIES_HANDS);
+const HANDS_OK = hasHands(process.platform, process.env.SIVA_HANDS);
+const SNAP_OK = canSnap(process.platform, process.env.SIVA_HANDS);
 const CIRCLE_OK = canCircle(process.platform);
 // A shortcut as people on this computer say it: "Control+Option+S" on a Mac, "Ctrl+Alt+S" on Windows.
 const keyWords = (accel) => accel.replace(/Key|Digit/g, '').split('+')
   .map((p) => (MAC ? { Alt: 'Option' }[p] ?? p : { Control: 'Ctrl', Command: LINUX ? 'Super' : 'Win' }[p] ?? p)).join('+');
 const TRAY = MAC ? 'menu bar' : 'system tray';
 // Where settings live now: the panel that opens from the icon (the menu is just the basics). Linux trays don't
-// report clicks, so there it's the icon's menu, or starting Roamies again (which also works with no tray at all).
-const PANEL = LINUX ? 'the panel (Open Panel… in my tray icon\'s menu, or open Roamies again from your apps)' : MAC ? `the panel (click my ${TRAY} icon)` : 'the panel (click my icon by the clock, behind the ^ arrow if it isn\'t showing, or open Roamies again from the Start menu)';
+// report clicks, so there it's the icon's menu, or starting Siva again (which also works with no tray at all).
+const PANEL = LINUX ? 'the panel (Open Panel… in my tray icon\'s menu, or open Siva again from your apps)' : MAC ? `the panel (click my ${TRAY} icon)` : 'the panel (click my icon by the clock, behind the ^ arrow if it isn\'t showing, or open Siva again from the Start menu)';
 // What the shortcuts are on Wayland: whatever keys they bound to these commands in their desktop's settings.
-// ROAMIES_LAUNCH: how this copy is started (the app says: plain roamies for a package, the AppImage's path for one).
-const LAUNCH = process.env.ROAMIES_LAUNCH || 'roamies';
+// SIVA_LAUNCH: how this copy is started (the app says: plain siva for a package, the AppImage's path for one).
+const LAUNCH = process.env.SIVA_LAUNCH || 'siva';
 const BIND = Object.fromEntries(['summon', 'talk', 'ask', 'list', 'panel'].map((k) => [k, `${LAUNCH} --${k}`]));
 
 const auth = openAuth();
@@ -682,12 +682,12 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
     return c?.accessToken ? { apiKey: c.accessToken, baseUrl: c.baseUrl } : null;
   },
 });
-// The app's own manual, read when they ask about Roamies rather than sent with every request.
+// The app's own manual, read when they ask about Siva rather than sent with every request.
 tools.push({
-  name: 'about_roamies',
-  description: 'Roamies manual: location, menus, panel, settings, updates, troubleshooting and creator.',
+  name: 'about_siva',
+  description: 'Siva manual: location, menus, panel, settings, updates, troubleshooting and creator.',
   parameters: z.object({}),
-  execute: async () => aboutRoamies({ name: lookName(), looks: LOOKS.map(([, label]) => label), mac: MAC, linux: LINUX, snap: SNAP_OK, pointer: POINTER_OK, voice: VOICE_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK }),
+  execute: async () => aboutSiva({ name: lookName(), looks: LOOKS.map(([, label]) => label), mac: MAC, linux: LINUX, snap: SNAP_OK, pointer: POINTER_OK, voice: VOICE_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK }),
 });
 // Background agents (agents.mjs): each runs in its own process on the model picked when it starts.
 let turnImage = null; // the picture sent with the request being answered, for send_agent's "snap"
@@ -708,7 +708,7 @@ const agents = createAgents({
   },
 });
 tools.push(...agents.tools);
-// Connections (mcp.mjs): apps and services through their MCP servers, added only by asking the Roamie. Connected the
+// Connections (mcp.mjs): apps and services through their MCP servers, added only by asking the Siva. Connected the
 // first time one is needed (or a moment after launch, when some are saved).
 const mcp = createMcp({ secrets, log: (kind, data) => logLine(kind, data) });
 tools.push(...createMcpTools({
@@ -838,8 +838,8 @@ const TEXT_STYLE = `Small speech bubbles: 1 to 3 sentences unless asked for deta
 const VOICE_STYLE = `Write for the ear: your bubble is spoken. 1 to 3 short plain sentences (6 to 20 words each, contractions welcome); say numbers, times and money naturally. No markdown, emoji, links, paths or code: name the site, file or app. Speak jokes, advice and explanations (draw alongside when helpful); stories in 4 to 6 sentences. Speak quick web facts normally. Reading material below isn't spoken: lists/options after 1 or 2 sentences, "> " lines for drafts, triple backticks for code. Never announce lists or read the screen aloud.
 Before slow work (web, pages, files, screen, apps, commands), say a 2 to 6 word beat ("On it, checking Paris.") and call the tool together. One short line per new stage; no beat for immediate answers.`;
 const CUE_STYLE = `Your voice carries feeling: square-bracket cues are performed, not shown. Most replies want a fitting cue, often at the start. Moods: ${VOICE_CUES.emotions.filter((e) => !EMOTES.includes(e)).join(', ')}. Start a sentence with one; modify with slightly, very or extremely, or pair [warm and curious]. Before words: ${VOICE_CUES.tones.join(', ')}. Sounds (write the sound too, e.g. "[chuckling] Heh"): ${VOICE_CUES.sounds.join(', ')}. Pauses/background: ${VOICE_CUES.effects.join(', ')}. Or plain words [quietly, a little embarrassed]. Match the moment, never filler; at most one mood and one sound per sentence. Shouting, sobbing and background only when truly fitting.`;
-const stablePrompt = () => `You are ${lookName()}, ${LOOK_BODY[config.look] ?? LOOK_BODY.classic} on ${userName}'s screen, their desktop companion in Roamies ${VERSION}, maintained in this fork by Bhanu Prakash (Mac, Windows, Linux). Appearance sets your name and your voice: ${LOOKS.slice(0, -1).map(([, n]) => n).join(', ')} or ${LOOKS.at(-1)[1]}. Adopt switches immediately. Never call yourself Sidekick.
-For any Roamies question call about_roamies first. Answer from it; never invent features or settings.
+const stablePrompt = () => `You are ${lookName()}, ${LOOK_BODY[config.look] ?? LOOK_BODY.classic} on ${userName}'s screen, their desktop companion in Siva ${VERSION}, maintained in this fork by Bhanu Prakash (Mac, Windows, Linux). Appearance sets your name and your voice: ${LOOKS.slice(0, -1).map(([, n]) => n).join(', ')} or ${LOOKS.at(-1)[1]}. Adopt switches immediately. Never call yourself Sidekick.
+For any Siva question call about_siva first. Answer from it; never invent features or settings.
 ${replyStyle()}
 Only genuine lists, steps or breakdowns get a card of 3 to 6 short "- " points (one fact each, under 20 words), then if you used the web, "Sources: " with [name](url) links. Quick facts (score, date, weather, who): no points or sources. Local links${VOICE_ON() ? ' in points' : ''}: [name](file:///full/path) with spaces as %20. Amounts, comparisons, places, dates, processes and maths: use draw instead of points.
 Optional invisible body tag first: ${EMOTES.map((e) => `[${e}]`).join(' ')} only. hype for wins, upset for dodging work, remind for commitments, motivate to start, wave for greetings or goodbye. Usually none.
@@ -870,7 +870,7 @@ const livePrompt = (context = '') => {
   const turn = `Live state (current as of this moment):
 ${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? 'classic', nameOfLook, userName)}${inkLine()}${focusLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it)`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}`;
   const setup = `${VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
-- Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? "; while holding the talk keys, moving the cursor round something circles it (no clicking; it snaps shut with a click when the circle closes, and loose lines don't count) and you'll see what they circled" : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Roamies app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
+- Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? "; while holding the talk keys, moving the cursor round something circles it (no clicking; it snaps shut with a click when the circle closes, and loose lines don't count) and you'll see what they circled" : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Siva app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
 ${facts.length ? `What you know about ${userName}${total > facts.length ? ` (${facts.length} most relevant of ${total})` : ''}:\n${facts.map((f) => `- ${f.id}: ${f.text}`).join('\n')}` : `You don't know anything lasting about ${userName} yet.`}${working ? `\n${working}` : ''}${scheduled ? `\nScheduled jobs (update_job changes them):\n${scheduled}` : ''}${learned ? `\nSkills you've learned (use_skill reads the steps):\n${learned}` : ''}`;
   return { turn, setup, memory };
@@ -943,7 +943,7 @@ function commitmentsText() {
 }
 
 // ---------- agent ----------
-// The conversation lives in `session` (saved to ~/Roamies/Data/sessions). The Agent is rebuilt from it
+// The conversation lives in `session` (saved to ~/Siva/Data/sessions). The Agent is rebuilt from it
 // whenever settings change, so switching model or toggling a setting never loses the conversation.
 let agent = null, controller = null, busy = false, quiet = false, running = Promise.resolve();
 const activity = createActivity({ keep: () => config.recentActivity !== false });
@@ -1004,7 +1004,7 @@ async function agentModel(override) {
 }
 let agentRoute = null;
 // The chat's thinking level (null: off); side calls never think harder than this.
-const CHAT_THINKING = process.env.ROAMIES_THINKING === 'off' ? null : process.env.ROAMIES_THINKING || 'low';
+const CHAT_THINKING = process.env.SIVA_THINKING === 'off' ? null : process.env.SIVA_THINKING || 'low';
 // How hard a model thinks: the effort set for its slot (the default, a heavy job, a backup), within what it supports.
 const levelsOf = (provider, model) => { try { return [...getSupportedThinkingLevels(provider, model)]; } catch { return []; } };
 function thinkingFor(slot, provider, model) {
@@ -1054,8 +1054,8 @@ function makeAgent(cc) {
     provider: config.provider,
     // One hour on Anthropic (falls back to 5 min elsewhere); the key keeps one conversation on one cache.
     cacheRetention: 'long',
-    promptCacheKey: session?.id ? `roamies-${session.id}` : undefined,
-    transportSessionId: session?.id ? `roamies-${session.id}` : undefined, // OpenCode Go routes and caches by it
+    promptCacheKey: session?.id ? `siva-${session.id}` : undefined,
+    transportSessionId: session?.id ? `siva-${session.id}` : undefined, // OpenCode Go routes and caches by it
     // No native search: the web_search tool works on every provider, and its results don't fill the context.
     resolveCredentials: async () => {
       const c = await credsFor();
@@ -1350,7 +1350,7 @@ function freshSession(why) {
 const toolT = new Map(); // tool call id → start time, for the activity log
 const toolNames = new Map(); // tool call id → tool name (tool_call_end doesn't carry it)
 
-// Activity log: ~/Roamies/Data/logs/YYYY-MM-DD.log, one line per event, kept 7 days. What Sidekick did and how it
+// Activity log: ~/Siva/Data/logs/YYYY-MM-DD.log, one line per event, kept 7 days. What Sidekick did and how it
 // went (tools, steps, timings, errors), for working out what went wrong. Typed text is reduced to its length.
 const LOG_DIR = path.join(DATA_DIR, 'logs');
 const logLine = (kind, data) => {
@@ -1372,8 +1372,8 @@ function problem(area, err, ctx = {}) {
 }
 // A spoken bubble has room to say where the fix is.
 const aloud = (p) => (p.where === 'model' ? `${p.text} Open the Model page in ${PANEL}.` : p.where === 'chatgpt' ? `${p.text} ${chatGPTUsageHelp()}` : p.text);
-// ChatGPT lists Roamies as GG Coder (gg-core signs in under that name), and starts each app on a small share of the plan.
-const CHATGPT_LIMIT_HOW = 'under App limits, find Roamies (listed as GG Coder) and set it to 100%. To keep going past your plan, also allow apps to use credits.';
+// ChatGPT lists Siva as GG Coder (gg-core signs in under that name), and starts each app on a small share of the plan.
+const CHATGPT_LIMIT_HOW = 'under App limits, find Siva (listed as GG Coder) and set it to 100%. To keep going past your plan, also allow apps to use credits.';
 let usageOpenedAt = 0;
 // Opens ChatGPT's usage settings (at most every 10 minutes, so retries don't stack tabs) and says what to change there.
 function chatGPTUsageHelp() {
@@ -1406,7 +1406,7 @@ process.on('uncaughtException', (e, origin) => {
   // A sync throw leaves state unknown; exit after the log line lands so the app restarts us cleanly.
   setTimeout(() => process.exit(1), 200);
 });
-// One line per request in ~/Roamies/Data/usage.jsonl: token counts and timings only, never what was said. The log
+// One line per request in ~/Siva/Data/usage.jsonl: token counts and timings only, never what was said. The log
 // is read at start, so today's cards and the last two weeks survive a restart.
 const USAGE_FILE = path.join(DATA_DIR, 'usage.jsonl');
 const usage = createUsageLog(USAGE_FILE);
@@ -1475,8 +1475,8 @@ const frontWithin = (p) => new Promise((done) => {
 });
 // Auto-listen: the turn whose reply ended on a question, until the overlay says it's been typed out and said.
 let autoTurn = null;
-// Wake word: the voice helper doesn't listen for "Hey Roamies" while a reply runs, until the overlay says it's been
-// typed out and said (reply_said), so Roamies can't wake itself. Let go after a while in case that never comes.
+// Wake word: the voice helper doesn't listen for "Hey Siva" while a reply runs, until the overlay says it's been
+// typed out and said (reply_said), so Siva can't wake itself. Let go after a while in case that never comes.
 let wakeHeld = false, wakeHoldTimer = null;
 function holdWake(on) {
   clearTimeout(wakeHoldTimer); wakeHoldTimer = null;
@@ -1648,7 +1648,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         const seen = (u.inputTokens ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
         if (seen) lastInput = { session: session?.id, tokens: seen, measured: true };
         use.calls++; use.in += u.inputTokens ?? 0; use.cacheRead += u.cacheRead ?? 0; use.cacheWrite += u.cacheWrite ?? 0; use.out += u.outputTokens ?? 0;
-        if (process.env.ROAMIES_USAGE) console.error(`[usage] in=${u.inputTokens ?? '?'} cacheRead=${u.cacheRead ?? 0} cacheWrite=${u.cacheWrite ?? 0} out=${u.outputTokens ?? '?'}`);
+        if (process.env.SIVA_USAGE) console.error(`[usage] in=${u.inputTokens ?? '?'} cacheRead=${u.cacheRead ?? 0} cacheWrite=${u.cacheWrite ?? 0} out=${u.outputTokens ?? '?'}`);
       }
       else if (e.type === 'thinking_delta') ui({ kind: 'agent', e: { type: 'thinking', text: e.text } });
       // The opening line's last sentence waits for more text before it's spoken; a tool call starting means none is
@@ -1668,7 +1668,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         noteTool(e.name);
         logLine('tool', { turn, id: e.toolCallId, name: e.name, args: redactArgs(e.name, e.args ?? {}) });
         toolNames.set(e.toolCallId, e.name);
-        if (process.env.ROAMIES_USAGE) { toolT.set(e.toolCallId, Date.now()); console.error(`[tool] ${e.name} ${JSON.stringify(e.args ?? {}).slice(0, 160)}`); }
+        if (process.env.SIVA_USAGE) { toolT.set(e.toolCallId, Date.now()); console.error(`[tool] ${e.name} ${JSON.stringify(e.args ?? {}).slice(0, 160)}`); }
         ui({ kind: 'agent', e: { type: 'tool', id: e.toolCallId, anim: anim(e.name, e.args ?? {}) } });
         if (activity.start(e.toolCallId, e.name, e.args ?? {})) panel();
       } else if (e.type === 'tool_call_end') {
@@ -1677,7 +1677,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         activity.end(e.toolCallId, e.isError); panel();
         logLine(e.isError ? 'tool_error' : 'tool_done', { turn, id: e.toolCallId, ms: e.durationMs, result: String(e.result ?? '').replace(/\s+/g, ' ').slice(0, e.isError ? 1000 : 400) });
         if (e.isError && toolNames.get(e.toolCallId) !== 'plan_steps') trail.error(typeof e.result === 'string' ? e.result : '');
-        if (process.env.ROAMIES_USAGE) console.error(`[tool_end] ${e.isError ? 'ERROR' : 'ok'} ${Date.now() - (toolT.get(e.toolCallId) ?? Date.now())}ms ${String(typeof e.result === 'string' ? e.result : JSON.stringify(e.result ?? '')).replace(/\s+/g, ' ').slice(0, 160)}`);
+        if (process.env.SIVA_USAGE) console.error(`[tool_end] ${e.isError ? 'ERROR' : 'ok'} ${Date.now() - (toolT.get(e.toolCallId) ?? Date.now())}ms ${String(typeof e.result === 'string' ? e.result : JSON.stringify(e.result ?? '')).replace(/\s+/g, ' ').slice(0, 160)}`);
         ui({ kind: 'agent', e: { type: 'tool_end', id: e.toolCallId, isError: e.isError } });
       }
       else if (e.type === 'server_tool_call' && (spoken?.flush(), releaseBeat(true), voice?.beat(), true)) { ui({ kind: 'agent', e: { type: 'tool', id: e.id, anim: anim('web_search', {}) } }); activity.start(e.id, 'web_search', {}); panel(); }
@@ -1719,7 +1719,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       limits.mark(lim.kind === 'missing' ? `${config.provider}:${config.model}` : config.provider, lim.until, lim.kind);
       logLine('limit', { provider: config.provider, model: config.model, kind: lim.kind, until: lim.until });
       if (retryCount < 2 && firstFree(chainOrder(), limits).pick) {
-        // The backup says how to give Roamies more of ChatGPT, since the error that would have isn't shown.
+        // The backup says how to give Siva more of ChatGPT, since the error that would have isn't shown.
         const fix = explain('reply', err).where === 'chatgpt' ? chatGPTUsageHelp() : '';
         retryNext = { text, image, note, byVoice, listenAfter, news, info: { text, from: modelName(config.model), untilText: untilWords(lim.until), kind: lim.kind, count: retryCount + 1, fix } };
       }
@@ -1871,7 +1871,7 @@ async function apiKeyLogin(id, given) {
   else say(`Got it. ${PROVIDER_LABELS[provider]} is connected.`, 'happy');
 }
 
-// Removes a provider from Roamies: its sign-in and every kind of key it has saved (or Ollama's connection).
+// Removes a provider from Siva: its sign-in and every kind of key it has saved (or Ollama's connection).
 async function signOut(provider) {
   if (!MENU_PROVIDERS.includes(provider)) return;
   const label = PROVIDER_LABELS[provider] ?? provider;
@@ -1879,7 +1879,7 @@ async function signOut(provider) {
   try {
     if (provider === 'local') { for (const x of servers()) { await auth.removeLocalEndpoint(x.id); forgetLocal(x.id); } local.status.clear(); }
     else {
-      // Claude Code here is Roamies' own copy, so this signs only Roamies out.
+      // Claude Code here is Siva' own copy, so this signs only Siva out.
       if (provider === 'anthropic' && await auth.hasClaudeCodeLogin()) await signOutOfClaudeCode(auth);
       const plan = provider === 'openai' ? await auth.getCredentials(OPENAI_CHATGPT_KEY).catch(() => null) : null;
       for (const k of accountKeys(provider)) await auth.clearCredentials(k);
@@ -2084,7 +2084,7 @@ function onLoginStatus(m) {
     config.openAtLogin = true; saveConfig();
     if (!m.on) return send({ type: 'login_item', on: true });
   } else if (login.supported) { config.openAtLogin = login.on; saveConfig(); }
-  if (login.asked && m.approval) say('macOS wants your OK first: System Settings → General → Login Items, then switch Roamies on.', 'concerned');
+  if (login.asked && m.approval) say('macOS wants your OK first: System Settings → General → Login Items, then switch Siva on.', 'concerned');
   login.asked = false;
   menu(); if (onboarding) obState();
 }
@@ -2120,14 +2120,14 @@ function onUpdateStatus(m) {
     // Say it once per version; the menu item stays until it's installed.
     if (manual || update.told !== m.version) {
       update.told = m.version;
-      if (update.page) say(`Roamies ${m.version} is out. Pick Get Roamies ${m.version} in my ${TRAY} icon's menu for the download page.`, 'happy');
-      else say(`Roamies ${m.version} is ready. ${LINUX ? `Open my ${TRAY} icon's menu` : `Click my ${TRAY} icon`} and pick Install and Restart. I'll be right back.`, 'happy');
+      if (update.page) say(`Siva ${m.version} is out. Pick Get Siva ${m.version} in my ${TRAY} icon's menu for the download page.`, 'happy');
+      else say(`Siva ${m.version} is ready. ${LINUX ? `Open my ${TRAY} icon's menu` : `Click my ${TRAY} icon`} and pick Install and Restart. I'll be right back.`, 'happy');
     }
   } else if (m.state === 'page') {
     update.installing = false; menu();
-    say(`I opened the download page for Roamies ${m.version}. Install it the way you installed me.`, 'happy');
+    say(`I opened the download page for Siva ${m.version}. Install it the way you installed me.`, 'happy');
   } else if (m.state === 'downloading') {
-    say(`Downloading Roamies ${m.version}…`, 'determined');
+    say(`Downloading Siva ${m.version}…`, 'determined');
   } else if (m.state === 'installed') {
     update.done = m.version; update.installing = false; panel();
     say(`Installed ${m.version}. Restarting!`, 'happy');
@@ -2203,8 +2203,8 @@ async function syncPass() {
     if (!folderReady(dir)) { syncInfo = { at: syncInfo.at, error: 'the sync folder isn\'t there right now' }; return; }
     if (!config.syncDevice) { config.syncDevice = newDevice(); saveConfig(); }
     const snap = syncSnapshot();
-    // Memory written by a newer Roamies isn't loaded here, so it would read as everything deleted.
-    if (snap.readOnly) { syncInfo = { at: syncInfo.at, error: 'memory here is from a newer Roamies: update Roamies on this computer' }; return; }
+    // Memory written by a newer Siva isn't loaded here, so it would read as everything deleted.
+    if (snap.readOnly) { syncInfo = { at: syncInfo.at, error: 'memory here is from a newer Siva: update Siva on this computer' }; return; }
     // Memory here couldn't be read: forget what the last pass saw, so nothing counts as deleted here and the other
     // computers' copy comes back.
     if (!snap.trusted) logLine('sync', { recovering: true });
@@ -2237,8 +2237,8 @@ async function syncPass() {
 }
 setInterval(() => syncPass(), 60_000);
 if (config.syncDir) setTimeout(() => syncPass(), 5000);
-// ---------- game mode (roamies/sidebar.js) ----------
-// While a game fills the screen, the Roamie and its cards move to a panel at the screen's edge. macOS already knows when
+// ---------- game mode (siva/sidebar.js) ----------
+// While a game fills the screen, the Siva and its cards move to a panel at the screen's edge. macOS already knows when
 // a fullscreen game is in front (fullscreen.rs), so the overlay only needs the setting from here. On Windows, the front
 // window's bounds go to the overlay every few seconds (from the hands helper; nothing kept or logged). Not on Linux.
 let gameTicking = false;
@@ -2315,11 +2315,11 @@ async function saveDiagnostics() {
       version: VERSION, provider: config.provider, model: config.model, ...(routed ? { routedFor: routed.slot } : {}), signedIn: [...signedIn].filter(([, on]) => on).map(([p]) => p),
       busy, sidecarUpMinutes: Math.round(process.uptime() / 6) / 10,
       voice: { on: VOICE_OK && config.voice !== false, needsModel: NEEDS_MODEL, model: { status: voiceModel.status, error: voiceModel.error ?? undefined }, hotkeys: HOTKEYS_OK, keys: keys() },
-      replies: config.replies, tts: tts().id, voiceOn: speech.on, ...(tts().local ? { voicestudio: { ok: speech.local?.ok ?? null, reason: speech.local?.reason ?? null, engine: speech.local?.engine ?? null } } : {}), hands: hasHands(process.platform, process.env.ROAMIES_HANDS), handsPath: process.env.ROAMIES_HANDS ? 'set' : 'none',
+      replies: config.replies, tts: tts().id, voiceOn: speech.on, ...(tts().local ? { voicestudio: { ok: speech.local?.ok ?? null, reason: speech.local?.reason ?? null, engine: speech.local?.engine ?? null } } : {}), hands: hasHands(process.platform, process.env.SIVA_HANDS), handsPath: process.env.SIVA_HANDS ? 'set' : 'none',
       update: { available: update.available, result: update.result }, onboarded: config.onboarded, look: config.look, size: config.size,
     };
     const sections = [
-      ['System', system], ['Roamies', app], ['Screens, tray, panel, helpers and permissions (from the app)', shellOut],
+      ['System', system], ['Siva', app], ['Screens, tray, panel, helpers and permissions (from the app)', shellOut],
       ...(audioText ? [['Audio devices (from the system)', audioText]] : []),
       ['Settings (secrets and names removed)', scrubConfig(savedConfig())],
       ['Agent log (sidekick.log)', await tail(path.join(gg, 'sidekick.log'), 400_000)],
@@ -2522,7 +2522,7 @@ function onVoice(m) {
       openUrl('ms-settings:privacy-microphone');
     } else if (m.code === 'permission') {
       const what = m.what === 'speech' ? 'speech recognition' : 'the microphone';
-      say(`I need access to ${what} to hear you. Turn on Roamies in the Privacy settings I just opened.`, 'concerned');
+      say(`I need access to ${what} to hear you. Turn on Siva in the Privacy settings I just opened.`, 'concerned');
       openUrl(`x-apple.systempreferences:com.apple.preference.security?${PRIVACY[m.what] ?? 'Privacy'}`);
     } else if (m.code === 'no_input') {
       if (m.reason === 'blocked' && process.platform === 'win32') openUrl('ms-settings:privacy-microphone');
@@ -2540,7 +2540,7 @@ function onVoice(m) {
 
 const overlays = () => send({ type: 'overlays', ids: ['sidekick'] });
 
-// What a second launch asked for (roamies --list | --talk | --ask).
+// What a second launch asked for (siva --list | --talk | --ask).
 async function onCli(action) {
   logLine('cli', { action });
   if (action === 'list') return showList({ seconds: 20, toggle: true });
@@ -2557,7 +2557,7 @@ let shellId = 0;
 function shellCall(msg, timeout = 90_000) {
   const id = ++shellId;
   return new Promise((resolve) => {
-    const t = setTimeout(() => { shellCalls.delete(id); resolve({ ok: false, error: 'Roamies didn\'t answer in time.' }); }, timeout);
+    const t = setTimeout(() => { shellCalls.delete(id); resolve({ ok: false, error: 'Siva didn\'t answer in time.' }); }, timeout);
     shellCalls.set(id, (m) => { clearTimeout(t); resolve(m); });
     send({ ...msg, id });
   });
@@ -2568,7 +2568,7 @@ function shellAnswer(m) {
 }
 
 // Type to ask: a text field beside the cursor (bar: the overlay's ask-bar.js), from the Ask button, the tray,
-// roamies --ask, or a tap of the typing shortcut. That tap opens it, or closes it when it's open, and what's sent
+// siva --ask, or a tap of the typing shortcut. That tap opens it, or closes it when it's open, and what's sent
 // from it interrupts a reply that's still running, as talking over it does.
 let barAsk = null;
 function panelAsk({ id, text }) {
@@ -2669,7 +2669,7 @@ async function onMenu(id, via) {
     const [, p, ...rest] = id.split(':');
     if (!canRun(p, rest.join(':'))) return;
     config.provider = p; config.model = rest.join(':'); config.lastModels = { ...config.lastModels, [p]: config.model }; agent = null; saveConfig(); menu();
-    // A small local model can't do most of what the full Roamies asks of it: Lite mode is suggested (#73).
+    // A small local model can't do most of what the full Siva asks of it: Lite mode is suggested (#73).
     const small = p === 'local' && !config.lite && isSmallModel(config.model);
     say(`Switched to ${getModel(config.model)?.name ?? config.model}.${small ? ' It looks like a small model, so Lite mode may suit it better: switch it on on the Model page.' : ''}`, small ? 'concerned' : 'happy');
     if (small) panelNote('A small model like this works best with Lite mode on (just below).');
@@ -2825,7 +2825,7 @@ async function onMenu(id, via) {
   else if (id === 'snoozelisten') { config.snoozeListen = !config.snoozeListen; saveConfig(); menu(); }
   else if (id === 'wakeword' && WAKE_OK) { config.wakeWord = !config.wakeWord; saveConfig(); agentStale = true; voiceConfig(); menu(); }
   else if (id === 'wakename' && WAKE_OK) {
-    const typed = await ask({ prompt: `Wake word: what should come after "Hey"? (now ${wakeName(config)}; leave empty for Roamies)`, placeholder: 'Jarvis' });
+    const typed = await ask({ prompt: `Wake word: what should come after "Hey"? (now ${wakeName(config)}; leave empty for Siva)`, placeholder: 'Jarvis' });
     if (typed == null) return;
     const r = cleanWakeName(typed);
     if (!r.ok) { say(r.why, 'concerned'); return; }
@@ -2894,7 +2894,7 @@ function takeSnap() {
 }
 
 // ---------- getting to know them (a step of the setup guide, or the guide opened from the menu) ----------
-// Roamie asks in the guide window; they type or hold the talk keys (the guide gets the words and sends them
+// Siva asks in the guide window; they type or hold the talk keys (the guide gets the words and sends them
 // here). The chat is its own conversation; when it ends, a memory pass over it saves what it learned as facts.
 let introKnown = new Set(); // facts that existed before the chat, so the end can show only what it learned
 let beforeIntro = null; // the conversation the chat interrupted: it carries on afterwards
@@ -3121,7 +3121,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'copy_problem') copyProblem(m.from).catch((e) => console.error('copy problem', e));
   // The shell's answers to what tools asked of it (Linux screenshots and copying).
   else if (m.type === 'screenshot_done' || m.type === 'clipboard_done') shellAnswer(m);
-  // A second launch with a flag (roamies --talk and friends, bound to keys on Wayland); --summon and --panel the shell does itself.
+  // A second launch with a flag (siva --talk and friends, bound to keys on Wayland); --summon and --panel the shell does itself.
   else if (m.type === 'cli') onCli(String(m.action ?? '')).catch((e) => console.error('cli', e));
   else if (m.type === 'login_item_status') onLoginStatus(m);
   else if (m.type === 'notch_screen') { notchScreen = !!m.on; notchUi(); voiceConfig(); menu(); }
@@ -3253,9 +3253,9 @@ if (MAC) send({ type: 'notch_screen' });
 logLine('start', { version: VERSION, platform: process.platform, ...(LINUX ? { session: SESSION } : {}), model: config.model });
 // Windows 11: the tray icon is shown next to the clock once (wintray.mjs); after that, hiding it again is up to them.
 // Explorer adds its entry a moment after the icon appears, so it's looked for a few times.
-if (process.platform === 'win32' && process.env.ROAMIES_EXE && !config.trayShown) {
+if (process.platform === 'win32' && process.env.SIVA_EXE && !config.trayShown) {
   let tries = 0;
-  const tryShow = () => showTrayIcon({ exe: process.env.ROAMIES_EXE, exec: runInput }).then((r) => {
+  const tryShow = () => showTrayIcon({ exe: process.env.SIVA_EXE, exec: runInput }).then((r) => {
     tries++;
     if (r === 'missing' && tries < 10) return void setTimeout(tryShow, 3000).unref?.();
     logLine('tray_show', { result: r, tries });

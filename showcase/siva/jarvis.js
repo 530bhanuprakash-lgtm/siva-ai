@@ -1,6 +1,6 @@
 // Live gyroscope with a cell fallback for grid clients.
 (() => {
-  const R = window.Roamie;
+  const R = window.Siva;
   function gyro(c, x, y, radius, st, pen = false) {
     const mint='#78ffe2',teal='#28c4b8',ice='#e6fffa',dark='#061618',deep='#0e5c60',tau=TAU;
     const t=st.reduced?0:st.t, r=pen?10:radius*.89, big=r>24;

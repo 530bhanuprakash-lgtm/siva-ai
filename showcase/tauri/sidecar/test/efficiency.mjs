@@ -36,14 +36,14 @@ export function conversation(commitmentsText = blank) {
   });
   return { ...api, config };
 }
-const core = new Script(read('../../../roamies/core.js')), host = new Script(read('../../../roamies/host.js'));
+const core = new Script(read('../../../siva/core.js')), host = new Script(read('../../../siva/host.js'));
 export function desktop(linux = false) {
   let now = 0, seq = 0, checks = 0, updates = 0, callbacks = 0, shown = false;
   const timers = new Map(), calls = [];
   const timer = (f, ms, interval) => { timers.set(++seq, { f, at: now + ms, interval }); return seq; };
   const el = () => ({ style: {}, addEventListener: noop, setAttribute: noop, appendChild: noop, append: noop, getContext: () => ({}) });
   const page = {
-    ROAMIE_LINUX: linux, __TAURI__: { core: { invoke(cmd, args) { calls.push([cmd, args]); return Promise.resolve(true); } } },
+    SIVA_LINUX: linux, __TAURI__: { core: { invoke(cmd, args) { calls.push([cmd, args]); return Promise.resolve(true); } } },
     performance: { now: () => now }, matchMedia: () => ({ matches: false }), navigator: { platform: 'MacIntel' },
     document: { createElement: el, addEventListener: noop, body: el() }, location: { search: '' }, URLSearchParams,
     addEventListener: noop, innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
@@ -52,13 +52,13 @@ export function desktop(linux = false) {
   };
   page.window = page;
   core.runInNewContext(page);
-  const R = page.Roamie;
+  const R = page.Siva;
   const creature = { mover: {}, hidden: true, gone: true, update: () => updates++, prepare: () => null,
     agent: { idle: true, setAuto: noop, hide: () => shown = false, get visible() { checks++; return shown; } } };
   R.register({ create: () => creature });
   R.bootDesktop(el());
   host.runInNewContext(page);
-  page.__roamiePtr(12, 45, 0);
+  page.__sivaPtr(12, 45, 0);
   const advance = ms => {
     const end = now + ms;
     for (;;) {

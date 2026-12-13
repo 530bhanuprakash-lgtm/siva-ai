@@ -1,28 +1,28 @@
 {
   "features": [
     {
-      "id": "desktop-roamie",
-      "name": "Desktop Roamie",
+      "id": "desktop-siva",
+      "name": "Desktop Siva",
       "area": "Companion",
       "say": "Puts an animated sidekick on the desktop that follows your cursor and reacts to what it's doing.",
       "files": [
         "showcase/desktop.html",
-        "showcase/roamies/core.js",
-        "showcase/roamies/10-dither.js",
-        "showcase/roamies/12-sidekick.js",
-        "showcase/roamies/agent.js",
-        "showcase/roamies/agent-tools.js",
-        "showcase/roamies/glass.js",
-        "showcase/roamies/markdown.js",
+        "showcase/siva/core.js",
+        "showcase/siva/10-dither.js",
+        "showcase/siva/12-sidekick.js",
+        "showcase/siva/agent.js",
+        "showcase/siva/agent-tools.js",
+        "showcase/siva/glass.js",
+        "showcase/siva/markdown.js",
         "showcase/tauri/sidecar/reply.mjs",
         "showcase/tauri/sidecar/activity.mjs",
         "showcase/tauri/src-tauri/voice/buddy.swift",
         "showcase/tauri/src-tauri/voice/screens.swift",
         "showcase/tauri/src-tauri/voice/spaces.swift",
         "showcase/tauri/src-tauri/src/snapshot.rs",
-        "showcase/tauri/src-tauri/src/bin/roamies-overlay.rs",
+        "showcase/tauri/src-tauri/src/bin/siva-overlay.rs",
         "showcase/tauri/src-tauri/src/linux.rs",
-        "showcase/roamies/sfx.js"
+        "showcase/siva/sfx.js"
       ],
       "links": [
         "looks",
@@ -35,12 +35,12 @@
       "area": "Companion",
       "say": "Lets you switch the sidekick between looks such as the blob, the JARVIS globe and hologram characters.",
       "files": [
-        "showcase/roamies/jarvis.js",
-        "showcase/roamies/people.js",
+        "showcase/siva/jarvis.js",
+        "showcase/siva/people.js",
         "showcase/tauri/sidecar/looknote.mjs"
       ],
       "links": [
-        "desktop-roamie",
+        "desktop-siva",
         "settings-panel",
         "spoken-replies"
       ]
@@ -51,11 +51,11 @@
       "area": "Companion",
       "say": "Lets the sidekick appear from the top of the screen or the Mac's notch instead of beside the cursor.",
       "files": [
-        "showcase/roamies/notch.js",
+        "showcase/siva/notch.js",
         "showcase/tauri/sidecar/notch.mjs"
       ],
       "links": [
-        "desktop-roamie",
+        "desktop-siva",
         "looks"
       ]
     },
@@ -65,11 +65,11 @@
       "area": "Companion",
       "say": "Moves the sidekick to a side panel while a full-screen game holds the cursor.",
       "files": [
-        "showcase/roamies/sidebar.js",
+        "showcase/siva/sidebar.js",
         "showcase/tauri/src-tauri/src/fullscreen.rs"
       ],
       "links": [
-        "desktop-roamie"
+        "desktop-siva"
       ]
     },
     {
@@ -99,7 +99,7 @@
       "id": "wake-word",
       "name": "Wake Word",
       "area": "Voice",
-      "say": "Starts listening when you say \"Hey Roamies\" or a name you choose.",
+      "say": "Starts listening when you say \"Hey Siva\" or a name you choose.",
       "files": [
         "showcase/tauri/src-tauri/voice-win/src/wake.rs",
         "showcase/tauri/sidecar/wakename.mjs"
@@ -128,7 +128,7 @@
       "area": "Voice",
       "say": "Reads replies aloud in the look's voice through Fish Audio, Gemini or VoiceStudio.",
       "files": [
-        "showcase/roamies/voice-out.js",
+        "showcase/siva/voice-out.js",
         "showcase/tauri/sidecar/speaker.mjs",
         "showcase/tauri/sidecar/fish.mjs",
         "showcase/tauri/sidecar/gemini.mjs",
@@ -149,7 +149,7 @@
       "files": [
         "showcase/tauri/src-tauri/voice/ink.swift",
         "showcase/tauri/src-tauri/voice-win/src/ink.rs",
-        "showcase/roamies/pen.js",
+        "showcase/siva/pen.js",
         "showcase/tauri/sidecar/marks.mjs",
         "showcase/tauri/src-tauri/shared/shot.swift"
       ],
@@ -164,7 +164,7 @@
       "area": "Voice",
       "say": "Opens a small text field by the cursor with a quick tap of two keys so you can type a request.",
       "files": [
-        "showcase/roamies/ask-bar.js",
+        "showcase/siva/ask-bar.js",
         "showcase/tauri/src-tauri/src/tap.rs"
       ],
       "links": [
@@ -188,7 +188,7 @@
         "showcase/tauri/sidecar/errors.mjs",
         "showcase/tauri/sidecar/claudecode.mjs",
         "showcase/tauri/src-tauri/src/sidecar.rs",
-        "showcase/roamies/agent-cards.js"
+        "showcase/siva/agent-cards.js"
       ],
       "links": [
         "model-choice",
@@ -234,9 +234,9 @@
       "area": "Agent",
       "say": "Explains things by drawing marks, cards, diagrams, maps and 3D models on your screen.",
       "files": [
-        "showcase/roamies/ink.js",
-        "showcase/roamies/ink3d.js",
-        "showcase/roamies/world.js",
+        "showcase/siva/ink.js",
+        "showcase/siva/ink3d.js",
+        "showcase/siva/world.js",
         "showcase/tauri/sidecar/draw.mjs",
         "showcase/tauri/sidecar/countries.mjs",
         "showcase/tauri/sidecar/cardimage.mjs"
@@ -252,7 +252,7 @@
       "area": "Agent",
       "say": "Shows web answers and lists on a card with points and the sites used.",
       "files": [
-        "showcase/roamies/agent-panel.js"
+        "showcase/siva/agent-panel.js"
       ],
       "links": [
         "chat-agent",
@@ -268,8 +268,8 @@
         "showcase/tauri/sidecar/agents.mjs",
         "showcase/tauri/sidecar/agentrun.mjs",
         "showcase/tauri/sidecar/subagents.mjs",
-        "showcase/roamies/agent-home.js",
-        "showcase/roamies/minis.js"
+        "showcase/siva/agent-home.js",
+        "showcase/siva/minis.js"
       ],
       "links": [
         "chat-agent",
@@ -462,7 +462,7 @@
   "hubs": [
     "showcase/tauri/src-tauri/src/main.rs",
     "showcase/tauri/sidecar/sidekick.mjs",
-    "showcase/roamies/host.js"
+    "showcase/siva/host.js"
   ],
   "ignore": [
     "showcase/lab/",

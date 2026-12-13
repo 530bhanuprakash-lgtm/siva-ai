@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 if (process.platform !== 'linux') { console.log('hands linux tests: skipped (Linux only)'); process.exit(0); }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roamies-hands-linux-test-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'siva-hands-linux-test-'));
 const log = path.join(dir, 'calls.jsonl'), fake = path.join(dir, 'hands.mjs');
 fs.writeFileSync(fake, `import fs from 'node:fs'; const a = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(a) + '\\n');
@@ -29,7 +29,7 @@ if (a[0] === 'wm' && JSON.parse(a[1]).window === 'crash') { console.error('Fatal
 if (a[0] === 'wm' && JSON.parse(a[1]).window === 'env') o = { ok: true, text: 'python: ' + (process.env.PYTHONHOME ?? '-') + ' ' + (process.env.PYTHONPATH ?? '-') };
 console.log(JSON.stringify(o));
 `);
-process.env.ROAMIES_HANDS = fake;
+process.env.SIVA_HANDS = fake;
 process.env.HYPRLAND_INSTANCE_SIGNATURE = 'test';
 
 const { createTools } = await import('../tools.mjs');
@@ -66,7 +66,7 @@ assert.deepEqual(calls(), [], 'a refused open never reaches the helper');
 // saying "Done.".
 await assert.rejects(tool('window_control').execute({ action: 'fullscreen', window: 'crash' }), (e) => /^hands helper failed \(exit code 1\): Fatal Python error/.test(e.message));
 // Run from an AppImage, the helper gets neither PYTHONHOME nor PYTHONPATH; otherwise both are passed on.
-Object.assign(process.env, { APPIMAGE: '/home/me/Roamies.AppImage', PYTHONHOME: '/tmp/.mount_Roami/usr/', PYTHONPATH: '/tmp/.mount_Roami/usr/share/pyshared/:' });
+Object.assign(process.env, { APPIMAGE: '/home/me/Siva.AppImage', PYTHONHOME: '/tmp/.mount_Roami/usr/', PYTHONPATH: '/tmp/.mount_Roami/usr/share/pyshared/:' });
 assert.equal(await tool('window_control').execute({ action: 'focus', window: 'env' }), 'python: - -');
 delete process.env.APPIMAGE;
 assert.equal(await tool('window_control').execute({ action: 'focus', window: 'env' }), 'python: /tmp/.mount_Roami/usr/ /tmp/.mount_Roami/usr/share/pyshared/:');

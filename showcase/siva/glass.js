@@ -1,6 +1,6 @@
 // Shared surface and drawing tokens.
 (() => {
-  const R = window.Roamie;
+  const R = window.Siva;
   if (!R || typeof document === 'undefined') return;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const ACC = '#78ffe2', HOT = '#e6fffa', MID = '#28c4b8', DEEP = '#0e5c60', EDGE = 'rgba(3,39,34,0.6)';
@@ -8,7 +8,7 @@
   const BORDER = '#478e84', PANEL = '#061618', INKDARK = '#032722', RADIUS = 12;
   const DATA = [ACC, '#7cc8ff', '#ffcf5c', '#b9a4ff', CORAL, '#b6f36b'];
   const motion = (seconds) => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : seconds;
-  const MONO = '"Martian Mono", "Roamies Arabic", ui-monospace, monospace';
+  const MONO = '"Martian Mono", "Siva Arabic", ui-monospace, monospace';
   const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const rgba = (h, a) => `rgba(${hex(h).join(',')},${a})`;
 

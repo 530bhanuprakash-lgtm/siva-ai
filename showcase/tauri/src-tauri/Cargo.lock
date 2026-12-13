@@ -3041,7 +3041,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "roamies"
+name = "siva"
 version = "0.1.63"
 dependencies = [
  "global-hotkey",

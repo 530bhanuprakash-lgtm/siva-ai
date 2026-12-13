@@ -1,10 +1,10 @@
-// Roamies drawing on screen: the Sidekick turns into its cursor and draws hand-drawn teal marks with its tip (the
+// Siva drawing on screen: the Sidekick turns into its cursor and draws hand-drawn teal marks with its tip (the
 // same pen as the user's ⌃⌥ ink: teal, a dark edge so it reads on white, a soft glow), paced to its voice with a
 // caption at the bottom. Screen marks follow each thing's real shape; cards and diagrams go on calm space beside the
 // window and stay until closed. The sidecar (draw.mjs, tools.mjs) sends beats already checked and placed in global
 // screen points; this overlay draws what falls on its own monitor. No model-written code runs here.
 (() => {
-  const R = window.Roamie;
+  const R = window.Siva;
   if (!R || typeof document === 'undefined') return;
 
   // ---------------------------------------------------------------- look
@@ -559,7 +559,7 @@
   // to right); never on another card or a screen mark.
   let winRect = null;
   function place(w, h, part, strict = false) {
-    // Game mode (sidebar.js): cards stack in the panel at the screen's right edge, below the Roamie.
+    // Game mode (sidebar.js): cards stack in the panel at the screen's right edge, below the Siva.
     const side = R.sidebar?.on ? R.sidebar : null;
     const S = scr(), top = S[1] + (side ? side.top : 12), bot = S[3] - 64; // room for the caption
     // Cards keep a small gap from each other (their boxes already include the shadow), marks a bigger one. A card
@@ -2465,7 +2465,7 @@
     // 0 only updates it if it's open; toggle closes it if it's open.
     reminders,
     get reminding() { return remOpen(); },
-    // Pinned cards stay put on purpose: they don't count, so Esc still sends the Roamie away with one up.
+    // Pinned cards stay put on purpose: they don't count, so Esc still sends the Siva away with one up.
     get busy() { return G.playing || marks.some((m) => m.alive && !m.pinned); },
     get playing() { return G.playing; },
     // Marks still on the real screen (frames, loops, arrows, labels): unlike cards they have no close button.

@@ -2,7 +2,7 @@
 // the card look (glass.js) over the LED body; talking, thinking and tools drive the pose, face and voice blips.
 // API: agent.say(text) / agent.think(text) return handles with append(), end() and a `closed` promise.
 (() => {
-  const R = window.Roamie;
+  const R = window.Siva;
   const { clamp, lerp } = R;
 
   // ---------- dot-matrix glyphs: real font, supersampled, thresholded to two brightness levels ----------

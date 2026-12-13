@@ -1,11 +1,11 @@
 [package]
-name = "roamies"
+name = "siva"
 version = "0.1.63"
 edition = "2021"
 # src/bin holds the Linux overlay host too; the Tauri CLI needs to know which binary is the app.
-default-run = "roamies"
+default-run = "siva"
 license = "AGPL-3.0-only"
-description = "Roamies: AI desktop companions"
+description = "Siva: AI desktop companions"
 repository = "https://github.com/530bhanuprakash-lgtm/siva-ai"
 homepage = "https://github.com/530bhanuprakash-lgtm/siva-ai"
 

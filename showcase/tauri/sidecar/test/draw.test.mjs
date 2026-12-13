@@ -160,7 +160,7 @@ console.log('shape radius tests: passed');
   assert.deepEqual(q.trimCards(LIMITS.cardsShown), [], `${LIMITS.cardsShown} cards: nothing to close`);
   // The overlay closes them by the same number.
   const { readFileSync } = await import('node:fs');
-  assert.ok(readFileSync(new URL('../../../roamies/ink.js', import.meta.url), 'utf8').includes(`const MAX_CARDS = ${LIMITS.cardsShown};`), 'the overlay and the sidecar agree on how many cards stay up');
+  assert.ok(readFileSync(new URL('../../../siva/ink.js', import.meta.url), 'utf8').includes(`const MAX_CARDS = ${LIMITS.cardsShown};`), 'the overlay and the sidecar agree on how many cards stay up');
   console.log('draw parts tests: passed');
 }
 
@@ -413,9 +413,9 @@ console.log('shape radius tests: passed');
 {
   const { readFileSync } = await import('node:fs');
   const { COUNTRIES } = await import('../countries.mjs');
-  const win = { Roamie: {} };
-  new Function('window', readFileSync(new URL('../../../roamies/world.js', import.meta.url), 'utf8'))(win);
-  const world = win.Roamie.world;
+  const win = { Siva: {} };
+  new Function('window', readFileSync(new URL('../../../siva/world.js', import.meta.url), 'utf8'))(win);
+  const world = win.Siva.world;
   assert.deepEqual(world.countries.map((c) => c[0]), COUNTRIES.map((c) => c.n), 'world.js and countries.mjs list the same countries in the same order');
   assert.ok(world.countries.every(([, rings]) => rings.length && rings.every((r) => r.length >= 6 && r.length % 2 === 0)), 'every country has an outline');
   // Portugal's outline starts inside the box a map of it fits.
@@ -459,14 +459,14 @@ console.log('shape radius tests: passed');
 {
   const { readFileSync } = await import('node:fs');
   const { flowLayers } = await import('../draw.mjs');
-  const src = (name) => readFileSync(new URL(`../../../roamies/${name}.js`, import.meta.url), 'utf8');
+  const src = (name) => readFileSync(new URL(`../../../siva/${name}.js`, import.meta.url), 'utf8');
   const doc = { documentElement: { style: { setProperty() {} } }, addEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, getContext: () => ({ measureText: (s) => ({ width: s.length * 7 }) }) }) };
   const ink = src('ink').replace('R.ink = {', 'R.layout = { layoutFlow, xf, shapeRadius, openingScale, fitFlow, modelLabel, labelBox, graphDots }; R.ink = {');
   const load = new Function('window', 'document', 'matchMedia', 'addEventListener', 'innerWidth', 'innerHeight', `${src('glass')}\n${ink}`);
   function viewport(width, height) {
-    const win = { Roamie: {} };
+    const win = { Siva: {} };
     load(win, doc, () => ({ matches: true }), () => {}, width, height);
-    return win.Roamie.layout;
+    return win.Siva.layout;
   }
   const { layoutFlow, xf, shapeRadius: radius, openingScale, modelLabel, labelBox } = viewport(390, 900);
   assert.equal(openingScale({ card_size: 'small' }, 280, 180), 0.8);

@@ -21,10 +21,10 @@ function section(from, to) {
   assert.ok(start >= 0 && end > start, `missing sidekick section: ${from}`);
   return source.slice(start, end);
 }
-const noop = () => {}, blank = () => '', userName = 'Alex', HANDS_OK = hasHands(process.platform, process.env.ROAMIES_HANDS);
-const { tools } = createTools({ userName, workdir: '/Users/alex/Roamies', allowActions: () => false, ui: noop, ask: noop, openUrl: noop,
+const noop = () => {}, blank = () => '', userName = 'Alex', HANDS_OK = hasHands(process.platform, process.env.SIVA_HANDS);
+const { tools } = createTools({ userName, workdir: '/Users/alex/Siva', allowActions: () => false, ui: noop, ask: noop, openUrl: noop,
   focus: HANDS_OK ? {} : null, jobs: {}, skills: {}, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: blank });
-const agents = createAgents({ root: '/fixture/Roamies', userName, config: {}, ui: noop });
+const agents = createAgents({ root: '/fixture/Siva', userName, config: {}, ui: noop });
 const MAC = process.platform === 'darwin', LINUX = process.platform === 'linux';
 runInNewContext(section('// The app\'s own manual', '// Background agents (agents.mjs)') + section('tools.push(...agents.tools)', '// Connections (mcp.mjs)') +
   section('tools.push(...createMcpTools', '// The step trail:'), { tools, z, agents, createMcpTools, mcp: {}, ask: noop, isYes: noop, userName, checkMcpCall: noop,

@@ -1,9 +1,9 @@
 {
   "bundle": {
     "externalBin": [
-      "binaries/roamies-voice",
-      "binaries/roamies-hands",
-      "binaries/roamies-node"
+      "binaries/siva-voice",
+      "binaries/siva-hands",
+      "binaries/siva-node"
     ],
     "macOS": {
       "dmg": {
@@ -22,7 +22,7 @@
         }
       },
       "hardenedRuntime": true,
-      "entitlements": "Roamies.entitlements"
+      "entitlements": "Siva.entitlements"
     }
   }
 }

@@ -1,6 +1,6 @@
 // Lit WebGL models drawn directly into the card at display resolution.
 (() => {
-  const R = window.Roamie;
+  const R = window.Siva;
   if (!R || typeof document === 'undefined') return;
   const { ACC, HOT, DATA, CORAL } = R.glass;
   const colors = { white: HOT, sky: DATA[1], lime: DATA[5], amber: DATA[2], lilac: DATA[3], coral: CORAL, red: CORAL };

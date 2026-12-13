@@ -13,7 +13,7 @@ for (const platform of [false, 'x11', 'wayland']) {
   assert.ok(advance(500).updates >= settled.updates + 4, 'closing work continues');
   creature.agent.idle = true;
   const idle = advance(500);
-  page.__roamiePtr(83, 97, 5500);
+  page.__sivaPtr(83, 97, 5500);
   assert.ok(advance(250).updates > idle.updates);
   assert.equal(R.tiles[0].env.mouse.x, 83);
   const asleep = advance(300);
@@ -21,7 +21,7 @@ for (const platform of [false, 'x11', 'wayland']) {
   assert.equal(advance(16).updates, asleep.updates + 1, 'one frame on immediate wake');
   advance(120);
   assert.deepEqual(esc(), [false, true]);
-  page.__roamieHost({ kind: 'esc' });
+  page.__sivaHost({ kind: 'esc' });
   advance(120);
   assert.deepEqual(esc(), [false, true, false]);
   creature.gone = creature.hidden = true;

@@ -54,9 +54,9 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: showcase/tauri
         run: |
-          python3 -c "compile(open('src-tauri/hands-linux/roamies-hands').read(), 'roamies-hands', 'exec')"
-          python3 src-tauri/hands-linux/roamies-hands selftest-safety
-          python3 src-tauri/hands-linux/roamies-hands selftest-scroll
+          python3 -c "compile(open('src-tauri/hands-linux/siva-hands').read(), 'siva-hands', 'exec')"
+          python3 src-tauri/hands-linux/siva-hands selftest-safety
+          python3 src-tauri/hands-linux/siva-hands selftest-scroll
 
       # Tauri's Linux build dependencies (v2.tauri.app/start/prerequisites, Debian list).
       - name: Install Tauri system dependencies
@@ -83,19 +83,19 @@ jobs:
       - name: Test the macOS voice helper
         if: runner.os == 'macOS'
         run: |
-          src-tauri/binaries/roamies-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-gain
-          src-tauri/binaries/roamies-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-wake
-          src-tauri/binaries/roamies-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-locales
-          src-tauri/binaries/roamies-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-snap
-          src-tauri/binaries/roamies-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-clicks
-          src-tauri/binaries/roamies-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-chord
-          src-tauri/binaries/roamies-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-mics
-          src-tauri/binaries/roamies-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-spaces
+          src-tauri/binaries/siva-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-gain
+          src-tauri/binaries/siva-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-wake
+          src-tauri/binaries/siva-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-locales
+          src-tauri/binaries/siva-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-snap
+          src-tauri/binaries/siva-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-clicks
+          src-tauri/binaries/siva-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-chord
+          src-tauri/binaries/siva-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-mics
+          src-tauri/binaries/siva-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-spaces
 
       - name: Test the macOS hands helper
         if: runner.os == 'macOS'
         run: |
-          src-tauri/binaries/roamies-hands-"$(rustc -vV | sed -n 's/^host: //p')" --self-test
+          src-tauri/binaries/siva-hands-"$(rustc -vV | sed -n 's/^host: //p')" --self-test
 
       # The shell's own checks (second-launch flags; on Linux the session, click areas, autostart and screenshots).
       - name: Test the app shell
@@ -115,12 +115,12 @@ jobs:
       # Runtime it used to link crashed at start (#128).
       - name: Test ONNX Runtime in the Linux voice helper
         if: runner.os == 'Linux'
-        run: src-tauri/binaries/roamies-voice-x86_64-unknown-linux-gnu --test-ort --ort "$PWD/src-tauri/onnxruntime/libonnxruntime.so"
+        run: src-tauri/binaries/siva-voice-x86_64-unknown-linux-gnu --test-ort --ort "$PWD/src-tauri/onnxruntime/libonnxruntime.so"
 
       - name: Test ONNX Runtime in the Windows voice helper, natively and without AVX2
         if: runner.os == 'Windows'
         run: |
-          helper=src-tauri/binaries/roamies-voice-x86_64-pc-windows-msvc.exe
+          helper=src-tauri/binaries/siva-voice-x86_64-pc-windows-msvc.exe
           ort="$(cygpath -w "$PWD/src-tauri/onnxruntime/onnxruntime.dll")"
           "$helper" --test-ort --ort "$ort"
           tmp="$(cygpath -u "$RUNNER_TEMP")"
@@ -139,39 +139,39 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           cargo test --release --locked --manifest-path src-tauri/hands-win/Cargo.toml --target x86_64-pc-windows-msvc
-          src-tauri/binaries/roamies-hands-x86_64-pc-windows-msvc.exe --self-test
+          src-tauri/binaries/siva-hands-x86_64-pc-windows-msvc.exe --self-test
 
       # The real helper against a real app (Notepad): list, locate, capture, read, fill, read back, OCR (skipped with a
       # reason when the runner has no OCR language) and refusing a terminal.
       - name: Smoke test the Windows hands helper
         if: runner.os == 'Windows'
-        run: src-tauri/binaries/roamies-hands-x86_64-pc-windows-msvc.exe --smoke
+        run: src-tauri/binaries/siva-hands-x86_64-pc-windows-msvc.exe --smoke
 
-      # The debug app starts under a virtual X screen, moves the old-layout sidekick.json into Roamies/Data, starts its
-      # sidecar (its "start" log line, in Roamies/Data/logs) and keeps running; a
+      # The debug app starts under a virtual X screen, moves the old-layout sidekick.json into Siva/Data, starts its
+      # sidecar (its "start" log line, in Siva/Data/logs) and keeps running; a
       # second launch with --summon reaches it (single instance over D-Bus) and the overlay reports its click areas.
       - name: Smoke test the Linux app
         if: runner.os == 'Linux'
         run: |
           cat > "$RUNNER_TEMP/smoke.sh" <<'SH'
           set -u
-          export ROAMIES_DATA_DIR="$RUNNER_TEMP/roamies-data" ROAMIES_TRACE=1
-          mkdir -p "$ROAMIES_DATA_DIR"
-          echo '{"onboarded":true,"setupVersion":2,"voice":false}' > "$ROAMIES_DATA_DIR/sidekick.json"
-          src-tauri/target/debug/roamies > "$RUNNER_TEMP/app.log" 2>&1 &
+          export SIVA_DATA_DIR="$RUNNER_TEMP/siva-data" SIVA_TRACE=1
+          mkdir -p "$SIVA_DATA_DIR"
+          echo '{"onboarded":true,"setupVersion":2,"voice":false}' > "$SIVA_DATA_DIR/sidekick.json"
+          src-tauri/target/debug/siva > "$RUNNER_TEMP/app.log" 2>&1 &
           pid=$!
           started=false
           for _ in $(seq 60); do
             sleep 1
             kill -0 $pid 2>/dev/null || break
-            if grep -qs ' start ' "$ROAMIES_DATA_DIR"/Roamies/Data/logs/*.log; then started=true; break; fi
+            if grep -qs ' start ' "$SIVA_DATA_DIR"/Siva/Data/logs/*.log; then started=true; break; fi
           done
           shaped=false
           if $started; then
             # A cold runner can take a while to draw the first frame: wait up to 30 s, asking again halfway.
             for i in $(seq 30); do
               grep -q 'hit rects: \[(' "$RUNNER_TEMP/app.log" && break
-              if [ "$i" = 1 ] || [ "$i" = 16 ]; then src-tauri/target/debug/roamies --summon; fi
+              if [ "$i" = 1 ] || [ "$i" = 16 ]; then src-tauri/target/debug/siva --summon; fi
               sleep 1
             done
             grep -q 'hit rects: \[(' "$RUNNER_TEMP/app.log" && shaped=true
@@ -179,26 +179,26 @@ jobs:
           alive=false; kill -0 $pid 2>/dev/null && alive=true
           kill $pid 2>/dev/null
           if ! { $started && $alive && $shaped; }; then
-            tail -40 "$RUNNER_TEMP/app.log"; tail -40 "$HOME/Roamies/Data/logs/sidekick.log" "$ROAMIES_DATA_DIR"/Roamies/Data/logs/*.log 2>/dev/null
-            echo "Roamies didn't start properly (sidecar started: $started, still running: $alive, Roamie on screen: $shaped)"; exit 1
+            tail -40 "$RUNNER_TEMP/app.log"; tail -40 "$HOME/Siva/Data/logs/sidekick.log" "$SIVA_DATA_DIR"/Siva/Data/logs/*.log 2>/dev/null
+            echo "Siva didn't start properly (sidecar started: $started, still running: $alive, Siva on screen: $shaped)"; exit 1
           fi
-          echo "Roamies started its sidecar and showed the Roamie (pid $pid)"
+          echo "Siva started its sidecar and showed the Siva (pid $pid)"
           SH
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash "$RUNNER_TEMP/smoke.sh"
 
       # Under GNOME's window manager (Mutter, X11) the overlay must not end up maximized: Mutter auto-maximizes a new
       # resizable window covering most of the screen, and a maximized window above a fullscreen app keeps GNOME's top
       # bar and dock up (#78). Mutter 46 (Ubuntu 24.04's; newer ones have no X11 session) runs in a container on the
-      # same virtual screen. The overlay is the biggest Roamies window kept above the others.
+      # same virtual screen. The overlay is the biggest Siva window kept above the others.
       - name: Check the Linux overlay under Mutter
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y x11-utils
           cat > "$RUNNER_TEMP/mutter.sh" <<'SH'
           set -u
-          export ROAMIES_DATA_DIR="$RUNNER_TEMP/roamies-mutter" XDG_CURRENT_DESKTOP=GNOME
-          mkdir -p "$ROAMIES_DATA_DIR"
-          echo '{"onboarded":true,"setupVersion":2,"voice":false}' > "$ROAMIES_DATA_DIR/sidekick.json"
+          export SIVA_DATA_DIR="$RUNNER_TEMP/siva-mutter" XDG_CURRENT_DESKTOP=GNOME
+          mkdir -p "$SIVA_DATA_DIR"
+          echo '{"onboarded":true,"setupVersion":2,"voice":false}' > "$SIVA_DATA_DIR/sidekick.json"
           trap 'kill $pid 2>/dev/null; docker rm -f mutter >/dev/null 2>&1' EXIT
           pid=
           # The image's apt only knows archive.ubuntu.com and security.ubuntu.com, which stalled for hours from the
@@ -217,12 +217,12 @@ jobs:
             sleep 1
           done
           if $wm; then docker logs mutter 2>&1 | tail -15; else docker logs -t mutter 2>&1 | tail -120; echo "Mutter didn't start"; exit 1; fi
-          src-tauri/target/debug/roamies > "$RUNNER_TEMP/app-mutter.log" 2>&1 &
+          src-tauri/target/debug/siva > "$RUNNER_TEMP/app-mutter.log" 2>&1 &
           pid=$!
           overlay='' area=0
           for _ in $(seq 60); do
             sleep 1
-            for id in $(xdotool search --onlyvisible --name '^Roamies$' 2>/dev/null); do
+            for id in $(xdotool search --onlyvisible --name '^Siva$' 2>/dev/null); do
               xprop -id "$id" _NET_WM_STATE | grep -q _NET_WM_STATE_ABOVE || continue
               a=$(xwininfo -id "$id" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w * h}')
               if [ "$a" -gt "$area" ]; then overlay=$id area=$a; fi
@@ -230,7 +230,7 @@ jobs:
             [ "$area" -gt 1000000 ] && break
           done
           sleep 3
-          for id in $(xdotool search --onlyvisible --name '^Roamies$' 2>/dev/null); do
+          for id in $(xdotool search --onlyvisible --name '^Siva$' 2>/dev/null); do
             echo "window $id ($(xwininfo -id "$id" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w "x" h}')): $(xprop -id "$id" _NET_WM_STATE)"
           done
           if [ "$area" -le 1000000 ]; then
@@ -250,10 +250,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $data = Join-Path $env:RUNNER_TEMP 'roamies-data'
-          $env:ROAMIES_DATA_DIR = $data
-          $p = Start-Process -FilePath src-tauri/target/debug/roamies.exe -PassThru
-          $logs = Join-Path $data 'Roamies/Data/logs'
+          $data = Join-Path $env:RUNNER_TEMP 'siva-data'
+          $env:SIVA_DATA_DIR = $data
+          $p = Start-Process -FilePath src-tauri/target/debug/siva.exe -PassThru
+          $logs = Join-Path $data 'Siva/Data/logs'
           $started = $false
           for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Seconds 1
@@ -263,7 +263,7 @@ jobs:
           $alive = -not $p.HasExited
           if ($alive) { taskkill /PID $p.Id /T /F | Out-Null }
           if (-not ($started -and $alive)) {
-            Get-Content (Join-Path $env:USERPROFILE 'Roamies/Data/logs/sidekick.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
-            throw "Roamies didn't start its sidecar (started: $started, still running: $alive)"
+            Get-Content (Join-Path $env:USERPROFILE 'Siva/Data/logs/sidekick.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
+            throw "Siva didn't start its sidecar (started: $started, still running: $alive)"
           }
-          "Roamies started its sidecar (pid $($p.Id))"
+          "Siva started its sidecar (pid $($p.Id))"

@@ -1,5 +1,5 @@
-// MCP connections: other apps and services the Roamie can use through their MCP servers (a remote address, or a
-// program on this computer). The list is ~/Roamies/Data/mcp.json in the Claude-compatible { mcpServers } shape; keys
+// MCP connections: other apps and services the Siva can use through their MCP servers (a remote address, or a
+// program on this computer). The list is ~/Siva/Data/mcp.json in the Claude-compatible { mcpServers } shape; keys
 // and tokens in env or headers live in the secret store (secrets.mjs), never in the file. The client is gg's
 // (@kenkaiiii/gg-engine), which also screens tool descriptions (McpToolGuard) and handles OAuth sign-in.
 // Every call still goes through safety.mjs (checkMcpServer to add, checkMcpCall to use) in tools.mjs.
@@ -12,7 +12,7 @@ import { MCPClientManager } from '@kenkaiiii/gg-engine';
 import { BLOCK, MCP_NAME, checkMcpServer } from './safety.mjs';
 import { DIR, readJson, writeJson } from './store.mjs';
 
-export const SECRET_MARK = '@roamies-secret'; // an env or header value kept in the secret store
+export const SECRET_MARK = '@siva-secret'; // an env or header value kept in the secret store
 const PREFIX = (server) => `mcp__${server}__`;
 
 /** Where other apps keep their MCP lists: GG Coder's, and Claude Desktop's. */
@@ -221,7 +221,7 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
           const s = list.find((x) => x.name === name);
           if (!s) throw new Error(`${SOURCES[from]} has no server called ${name}.`);
           ({ url, command } = s.entry); args = s.entry.args ?? [];
-          // What the other app kept in env or headers is copied into the secret store, never into Roamies' file.
+          // What the other app kept in env or headers is copied into the secret store, never into Siva' file.
           for (const [k, v] of Object.entries(s.entry.env ?? {})) secretEnv[k] = String(v);
           for (const [k, v] of Object.entries(s.entry.headers ?? {})) secretHeaders[k] = String(v);
         }

@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="showcase/tauri/src-tauri/icons/128x128@2x.png" width="128" alt="Roamies icon">
+  <img src="showcase/tauri/src-tauri/icons/128x128@2x.png" width="128" alt="Siva icon">
 </p>
 
 <p align="center">
-  <img src="docs/art/hero.gif" alt="Roamies: JARVIS, a glowing globe of LED dots, ripples as it says &quot;At your service.&quot; beside a mouse cursor, while Roamie, Anime Girl, Sarah and Adrian wave and hop on either side">
+  <img src="docs/art/hero.gif" alt="Siva: JARVIS, a glowing globe of LED dots, ripples as it says &quot;At your service.&quot; beside a mouse cursor, while Siva, Anime Girl, Sarah and Adrian wave and hop on either side">
 </p>
 
 <p align="center">
@@ -11,18 +11,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/530bhanuprakash-lgtm/siva-ai/releases/latest"><img src="https://img.shields.io/github/v/release/530bhanuprakash-lgtm/siva-ai?style=for-the-badge&label=Download&color=78ffe2" alt="Roamies desktop release"></a>
-  <a href="https://github.com/530bhanuprakash-lgtm/siva-ai/stargazers"><img src="https://img.shields.io/github/stars/530bhanuprakash-lgtm/siva-ai?style=for-the-badge&label=Stars&color=yellow" alt="Star Roamies on GitHub"></a>
+  <a href="https://github.com/530bhanuprakash-lgtm/siva-ai/releases/latest"><img src="https://img.shields.io/github/v/release/530bhanuprakash-lgtm/siva-ai?style=for-the-badge&label=Download&color=78ffe2" alt="Siva desktop release"></a>
+  <a href="https://github.com/530bhanuprakash-lgtm/siva-ai/stargazers"><img src="https://img.shields.io/github/stars/530bhanuprakash-lgtm/siva-ai?style=for-the-badge&label=Stars&color=yellow" alt="Star Siva on GitHub"></a>
   <a href="https://github.com/530bhanuprakash-lgtm/siva-ai/releases"><img src="https://img.shields.io/github/downloads/530bhanuprakash-lgtm/siva-ai/total?style=for-the-badge&label=App%20downloads&color=2ecc71" alt="Desktop app downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=for-the-badge" alt="AGPL-3.0 License"></a>
 </p>
 
-Roamies is a little AI buddy that lives on your desktop. It stays by your cursor, talks back in its own
+Siva is a little AI buddy that lives on your desktop. It stays by your cursor, talks back in its own
 voice, keeps track of what you said you'd do and nudges you when it's due.
 
-> ⭐ **If Roamies keeps you on track, give it a star.** It's the main way other people find it.
+> ⭐ **If Siva keeps you on track, give it a star.** It's the main way other people find it.
 
-## Why Roamies
+## Why Siva
 
 - **Talk, don't type.** Hold ⌃⌥ (Ctrl+Alt on Windows and Linux), say it, let go. On macOS and Windows, circle something with the cursor while you talk and it sees what you mean.
 - **Or type.** Tap ⌥⌘ (Ctrl+Shift on Windows and Linux) and a small text field opens beside your cursor. Type, press Enter.
@@ -32,10 +32,10 @@ voice, keeps track of what you said you'd do and nudges you when it's due.
 - **It does the clicking.** Opens apps, sites and files, and clicks or types in other apps for you (on Linux this needs the hands helper, which is Hyprland only for now).
 - **Your subscriptions.** Sign in with Claude or ChatGPT, or use an API key (Gemini, DeepSeek, Grok, Kimi Code and more).
 
-| Pick your Roamie | What you get                                            |
+| Pick your Siva | What you get                                            |
 | ---------------- | ------------------------------------------------------- |
 | **JARVIS**       | **A glowing sphere of light that ripples as it speaks** |
-| Roamie           | The original: a tiny glowing pixel creature             |
+| Siva           | The original: a tiny glowing pixel creature             |
 | GlayOS           | A pixel robot head with one glowing eye                 |
 | Ultren           | A pixel chrome robot with glowing eyes                  |
 | Anime Girl       | A pixel anime girl                                      |
@@ -45,7 +45,7 @@ voice, keeps track of what you said you'd do and nudges you when it's due.
 
 <sub>Each one has its own name, voice and animations, in three sizes: Default, Small, or Cursor, a pixel pointer that rides along with your mouse.</sub>
 
-<sub>Some looks are fan tributes to characters from films and games. Roamies is a free project, not affiliated with or endorsed by Marvel, Disney or Valve, and all trademarks belong to their owners. If you hold the rights to one and want it removed, open an issue in this repository.</sub>
+<sub>Some looks are fan tributes to characters from films and games. Siva is a free project, not affiliated with or endorsed by Marvel, Disney or Valve, and all trademarks belong to their owners. If you hold the rights to one and want it removed, open an issue in this repository.</sub>
 
 ## JARVIS shows you how
 
@@ -70,7 +70,7 @@ quizzes you answer with a click.
 
 ## Also included
 
-- **The Roamies panel:** click the menu bar or tray icon (on Linux, **Open Panel** in its menu) for what it's doing, what it remembers, and every setting.
+- **The Siva panel:** click the menu bar or tray icon (on Linux, **Open Panel** in its menu) for what it's doing, what it remembers, and every setting.
 - **Safe by default:** file edits, commands and app control stay off until you turn them on, and risky steps always ask.
 - **Shows its work:** every tool plays its own animation, so you can see what it's doing.
 - **Where keys live:** your Fish Audio or Gemini voice key stays in the macOS Keychain (encrypted with Windows DPAPI on Windows, in your desktop's keyring on Linux). AI sign-ins are stored in `~/.gg/auth.json`, shared with GG Coder.
@@ -96,15 +96,15 @@ quizzes you answer with a click.
 | Type shortcut          | Tap ⌥⌘                     | Tap Ctrl+Shift              | Tap Ctrl+Shift, or a key you bind\* |
 | Updates itself         | Yes                        | Yes                         | AppImage only                      |
 
-<sub>\* On Wayland (the default on Ubuntu, Fedora and KDE), apps can't grab keys, so you bind Roamies' commands to keys
+<sub>\* On Wayland (the default on Ubuntu, Fedora and KDE), apps can't grab keys, so you bind Siva' commands to keys
 in your desktop's keyboard settings. [Linux (beta)](#linux-beta) shows how.</sub>
 
 <sub>Before macOS 26, talking uses Apple's older speech recognizer, which needs Siri or Dictation turned on.</sub>
 
-<sub>On Windows, Roamies reads other apps through UI Automation and finds words on screen with Windows' own text
+<sub>On Windows, Siva reads other apps through UI Automation and finds words on screen with Windows' own text
 recognition (it needs a Windows language with text recognition, which most have). It can't type or click in apps
 running as administrator, and it borrows your cursor for real clicks, keys and scrolling, giving it back when it's done.
-Windows also leaves Roamies out of every screen capture, so it won't show in your screenshots or screen shares.</sub>
+Windows also leaves Siva out of every screen capture, so it won't show in your screenshots or screen shares.</sub>
 
 <sub>Spoken replies are billed to your own Fish Audio or Google AI Studio account; the panel shows what each voice model costs. Voice on
 Windows and Linux uses [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)
@@ -114,17 +114,17 @@ Windows and Linux uses [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvid
 
 ## Get started
 
-1. Install Roamies from the **Assets** list on the release page. The *Source code* downloads there are the code,
+1. Install Siva from the **Assets** list on the release page. The *Source code* downloads there are the code,
    not the app, and won't run on their own.
 
    **macOS (Apple silicon or Intel):** [Download the latest release](https://github.com/530bhanuprakash-lgtm/siva-ai/releases/latest) and open the `.dmg` for your Mac (`aarch64` for Apple silicon, `x64` for Intel). Requires macOS 13.5 or later.
 
-   **Windows:** [Download the latest release](https://github.com/530bhanuprakash-lgtm/siva-ai/releases/latest) and run `Roamies_<version>_x64-setup.exe` (the only file you need; the `.sig`, `.AppImage`, `.deb` and `.rpm` files
+   **Windows:** [Download the latest release](https://github.com/530bhanuprakash-lgtm/siva-ai/releases/latest) and run `Siva_<version>_x64-setup.exe` (the only file you need; the `.sig`, `.AppImage`, `.deb` and `.rpm` files
    aren't for Windows). Requires Windows 10 or later. It isn't code-signed yet, so Windows shows a SmartScreen warning the first time: click **More info**, then **Run anyway**.
 
    **Linux (beta, x86_64):** [Download the latest release](https://github.com/530bhanuprakash-lgtm/siva-ai/releases/latest) and pick one:
-   the `.deb` (Ubuntu, Debian, Mint, Pop!_OS: `sudo apt install ./Roamies_*_amd64.deb`), the `.rpm` (Fedora,
-   openSUSE: `sudo dnf install ./Roamies-*.x86_64.rpm`), or the `.AppImage` (any distro: `chmod +x` it and run it; only
+   the `.deb` (Ubuntu, Debian, Mint, Pop!_OS: `sudo apt install ./Siva_*_amd64.deb`), the `.rpm` (Fedora,
+   openSUSE: `sudo dnf install ./Siva-*.x86_64.rpm`), or the `.AppImage` (any distro: `chmod +x` it and run it; only
    the AppImage updates itself). Needs glibc 2.38 or later: Ubuntu 24.04, Fedora 39, Debian 13 or newer. See
    [Linux (beta)](#linux-beta) for what works and how to set up shortcuts.
 
@@ -132,7 +132,7 @@ Windows and Linux uses [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvid
 
    ```bash
    git clone https://github.com/530bhanuprakash-lgtm/siva-ai.git
-   cd Roamies/showcase/tauri
+   cd Siva/showcase/tauri
    (cd sidecar && npm ci && npm test)
    ./build.sh dev        # debug build
    ./build.sh            # release bundle for this OS
@@ -141,19 +141,19 @@ Windows and Linux uses [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvid
    On Windows, run these in **Git Bash** (it comes with [Git for Windows](https://git-scm.com/download/win)), not PowerShell or
    Command Prompt: `build.sh` is a Bash script, and Windows PowerShell 5 doesn't accept `&&`.
 
-2. Open the app, follow the setup guide, pick your Roamie, and hold ⌃⌥ (Ctrl+Alt on Windows and Linux) to say hi.
+2. Open the app, follow the setup guide, pick your Siva, and hold ⌃⌥ (Ctrl+Alt on Windows and Linux) to say hi.
 
-<sub>The first time you sign in with Claude, Roamies downloads Claude Code (about 140 MB). On Windows and Linux, the voice model (about 670 MB) downloads once at setup.</sub>
+<sub>The first time you sign in with Claude, Siva downloads Claude Code (about 140 MB). On Windows and Linux, the voice model (about 670 MB) downloads once at setup.</sub>
 
 ## Local models
 
-Roamies can run on a model on your own computer or server instead of a cloud provider: Ollama, LM Studio, or any
+Siva can run on a model on your own computer or server instead of a cloud provider: Ollama, LM Studio, or any
 OpenAI-compatible server (llama.cpp, vLLM, oMLX and others). Connect them on the panel's **Model** page.
 
-**What a model needs to work with Roamies.** Only models that pass the first two show up in the model list:
+**What a model needs to work with Siva.** Only models that pass the first two show up in the model list:
 
-- **It sees images.** Roamies looks at your screen through screenshots.
-- **It calls tools.** Everything Roamies does, from clicking to drawing on screen, is a tool call.
+- **It sees images.** Siva looks at your screen through screenshots.
+- **It calls tools.** Everything Siva does, from clicking to drawing on screen, is a tool call.
 - **It points precisely.** To show you a button or click it, the model has to say where it is on a screenshot,
   to within a few pixels. This is called GUI grounding, and it's where small models fall down: they read the screen
   fine but point next to the thing, or at the wrong one.
@@ -170,21 +170,21 @@ ScreenSpot-Pro results (a grounding test on real app screenshots) put them at ab
 
 Smaller models (4B and under) can chat about your screen but often point at the wrong place. Qwen3.5 and Qwen3.6
 models also work. Models made only for grounding (Holo2, MolmoPoint and the like) point better, but they
-can't hold a conversation or call tools, so they don't suit Roamies.
+can't hold a conversation or call tools, so they don't suit Siva.
 
-<sub>Qwen3-VL and Qwen3.5 give positions on a 0 to 1000 grid instead of in pixels. Roamies knows this from the model's
+<sub>Qwen3-VL and Qwen3.5 give positions on a 0 to 1000 grid instead of in pixels. Siva knows this from the model's
 name and converts. A fine-tune with a different name may point in the wrong place.</sub>
 
 **Ollama:** install it from [ollama.com](https://ollama.com), run `ollama pull qwen3-vl:8b` (or `qwen3-vl:30b`), and
 press **Connect** next to Ollama. Give it enough context: in Ollama's settings set **Context length** to 32k or more,
-or start it with `OLLAMA_CONTEXT_LENGTH=32768`. Roamies warns you if it's too small.
+or start it with `OLLAMA_CONTEXT_LENGTH=32768`. Siva warns you if it's too small.
 
 **LM Studio:** install it from [lmstudio.ai](https://lmstudio.ai), download a vision model (Qwen3-VL 8B or larger),
 turn on its server (**Developer → Start Server**, or `lms server start`), load the model with **Context Length** set to
 32k or more, and press **Connect** next to LM Studio.
 
 **Any other server:** press **Add server** next to *Another server*, then give it a name, its address (for example
-`http://127.0.0.1:8080/v1`; Roamies adds `/v1` if you leave it off), and its API key if it needs one. Most servers
+`http://127.0.0.1:8080/v1`; Siva adds `/v1` if you leave it off), and its API key if it needs one. Most servers
 don't say whether a model can see images, so turn on **Its models can see images** when yours can (llama.cpp
 says so itself). The server has to answer before it's saved. Start it with tool calling, vision and enough context on:
 
@@ -193,14 +193,14 @@ says so itself). The server has to answer before it's saved. Start it with tool 
 
 <sub>With a model on your computer, your messages and screenshots stay on it. A server on another machine gets them
 over your network, so use `https://` or a network you trust. A server's key is saved with your other sign-ins in
-`~/.gg/auth.json` (shared with GG Coder), not in Roamies' settings file.</sub>
+`~/.gg/auth.json` (shared with GG Coder), not in Siva' settings file.</sub>
 
 ## Linux (beta)
 
-Roamies on Linux is a beta: it runs on GNOME, KDE Plasma and other desktops, on Wayland or X11, but it's been tested
+Siva on Linux is a beta: it runs on GNOME, KDE Plasma and other desktops, on Wayland or X11, but it's been tested
 far less than on macOS and Windows. Bug reports with your distro, desktop and session (`echo $XDG_SESSION_TYPE`) help.
 
-**What works:** the Roamie on screen, the panel, typed and spoken questions (speech runs on your computer), spoken
+**What works:** the Siva on screen, the panel, typed and spoken questions (speech runs on your computer), spoken
 replies, memory and reminders, whole-screen screenshots and pointing at things on them, cards and diagrams, files and
 commands, Open at Login, and in-app updates for the AppImage (a `.deb` or `.rpm` copy opens the download page instead).
 With the bundled hands helper on Hyprland, it also reads windows, clicks and types in other apps, and asks about an area.
@@ -212,20 +212,20 @@ The helper needs Hyprland, AT-SPI, `ydotool`, `wtype`, `wl-clipboard`, ImageMagi
 **Wayland** (the default on Ubuntu, Fedora and KDE) doesn't let apps grab keys or see the pointer over other apps, so:
 
 - Shortcuts are commands you bind to keys yourself. The panel's **Behavior** page lists them with a **Copy** button
-  (for an AppImage they start with its path instead of `roamies`):
+  (for an AppImage they start with its path instead of `siva`):
 
   | Command            | What it does                                        |
   | ------------------ | --------------------------------------------------- |
-  | `roamies --talk`   | Start listening; press again (or pause) to send     |
-  | `roamies --summon` | Show or hide the Roamie                             |
-  | `roamies --ask`    | Ask by typing                                       |
-  | `roamies --list`   | Show your list                                      |
-  | `roamies --panel`  | Open the panel                                      |
+  | `siva --talk`   | Start listening; press again (or pause) to send     |
+  | `siva --summon` | Show or hide the Siva                             |
+  | `siva --ask`    | Ask by typing                                       |
+  | `siva --list`   | Show your list                                      |
+  | `siva --panel`  | Open the panel                                      |
 
   - **GNOME:** Settings › Keyboard › View and Customize Shortcuts › Custom Shortcuts › **+**, then the command and your keys.
   - **KDE Plasma:** System Settings › Keyboard › Shortcuts › **Add New** › **Command or Script**.
-  - **Sway:** `bindsym Ctrl+Alt+space exec roamies --talk` in `~/.config/sway/config`.
-  - **Hyprland:** `bind = CTRL ALT, SPACE, exec, roamies --talk` in `~/.config/hypr/hyprland.conf`.
+  - **Sway:** `bindsym Ctrl+Alt+space exec siva --talk` in `~/.config/sway/config`.
+  - **Hyprland:** `bind = CTRL ALT, SPACE, exec, siva --talk` in `~/.config/hypr/hyprland.conf`.
 - Walkthroughs play their steps one after another instead of waiting for your clicks.
 - Screenshots go through your desktop's screenshot portal, which may ask you to allow them.
 
@@ -235,47 +235,47 @@ On X11 sessions the shortcuts work as on Windows (hold Ctrl+Alt to talk, Ctrl+Al
 
 - **No tray icon on GNOME:** GNOME hides tray icons unless the
   [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/) is on (Ubuntu has it on
-  already). Without it, open Roamies again from your apps (or run `roamies --panel`) to get the panel.
-- **The overlay draws black or not at all (often NVIDIA):** start Roamies with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
-- **"Couldn't save the key" for Fish Audio:** Roamies keeps it in your keyring with `secret-tool`. Install it
+  already). Without it, open Siva again from your apps (or run `siva --panel`) to get the panel.
+- **The overlay draws black or not at all (often NVIDIA):** start Siva with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+- **"Couldn't save the key" for Fish Audio:** Siva keeps it in your keyring with `secret-tool`. Install it
   (`libsecret-tools` on Debian and Ubuntu, `libsecret` on Fedora and Arch) and make sure a keyring (GNOME Keyring,
   KWallet or KeePassXC) is running.
-- **It can't hear you:** check the input device picked in your sound settings; Roamies uses the default microphone.
-- **With fractional scaling** the Roamie may look a little soft, and pointing a little off.
+- **It can't hear you:** check the input device picked in your sound settings; Siva uses the default microphone.
+- **With fractional scaling** the Siva may look a little soft, and pointing a little off.
 
 ## Privacy
 
-Roamies has no analytics, and nothing is collected by the developer. Your messages, and screenshots when you ask
+Siva has no analytics, and nothing is collected by the developer. Your messages, and screenshots when you ask
 about the screen, go to the AI provider you pick. [PRIVACY.md](PRIVACY.md) lists what's sent where.
 
 ## Uninstall
 
 **macOS:**
 
-1. Turn off **Open at login** (panel > Behavior), then quit Roamies from the menu bar.
-2. Drag Roamies from Applications to the Trash.
-3. Delete the `~/Roamies` folder (your settings, memory, chats, skills and what agents made), and `~/.gg/sidekick`
+1. Turn off **Open at login** (panel > Behavior), then quit Siva from the menu bar.
+2. Drag Siva from Applications to the Trash.
+3. Delete the `~/Siva` folder (your settings, memory, chats, skills and what agents made), and `~/.gg/sidekick`
    and `~/.gg/sidekick.json` if they're there from an older version. Keep `~/.gg/auth.json` if you use GG Coder.
-4. Open Keychain Access, search for "Roamies" and delete the Fish Audio and Gemini voice keys.
+4. Open Keychain Access, search for "Siva" and delete the Fish Audio and Gemini voice keys.
 
 **Windows:**
 
-1. Turn off **Open at login** (panel > Behavior), then uninstall Roamies from Settings > Apps.
-2. Delete the `%USERPROFILE%\Roamies` folder, and `%USERPROFILE%\.gg\sidekick` and `%USERPROFILE%\.gg\sidekick.json` if
+1. Turn off **Open at login** (panel > Behavior), then uninstall Siva from Settings > Apps.
+2. Delete the `%USERPROFILE%\Siva` folder, and `%USERPROFILE%\.gg\sidekick` and `%USERPROFILE%\.gg\sidekick.json` if
    they're there from an older version. Keep `auth.json` if you use GG Coder.
-3. Delete the voice model folder, `%LOCALAPPDATA%\Roamies\models`.
+3. Delete the voice model folder, `%LOCALAPPDATA%\Siva\models`.
 
 **Linux:**
 
-1. Turn off **Open at login** (panel > Behavior), then quit Roamies from its tray menu (or the panel's About page).
-2. Remove the package (`sudo apt remove roamies` or `sudo dnf remove roamies`), or delete the AppImage.
-3. Delete the `~/Roamies` folder (the voice model is in `~/Roamies/Data/models`), and `~/.gg/sidekick` and
+1. Turn off **Open at login** (panel > Behavior), then quit Siva from its tray menu (or the panel's About page).
+2. Remove the package (`sudo apt remove siva` or `sudo dnf remove siva`), or delete the AppImage.
+3. Delete the `~/Siva` folder (the voice model is in `~/Siva/Data/models`), and `~/.gg/sidekick` and
    `~/.gg/sidekick.json` if they're there from an older version. Keep `~/.gg/auth.json` if you use GG Coder.
-4. Delete the Fish Audio key: `secret-tool clear service com.kenkai.roamies account fish-audio`.
+4. Delete the Fish Audio key: `secret-tool clear service com.bhanu.siva account fish-audio`.
 
 ## Build with the framework
 
-Every Roamie's brain is a [gg-framework](https://github.com/KenKaiii/gg-framework) agent running in a Node
+Every Siva's brain is a [gg-framework](https://github.com/KenKaiii/gg-framework) agent running in a Node
 sidecar. Want to build your own? Install just what you need.
 
 - [**@kenkaiiii/gg-ai**](https://github.com/KenKaiii/gg-framework/blob/main/packages/gg-ai/README.md): Connect to AI providers and stream responses.
@@ -289,7 +289,7 @@ For your own agent, start here:
 npm install @kenkaiiii/gg-ai @kenkaiiii/gg-agent
 ```
 
-The package links above cover setup and usage. Roamies is licensed under [AGPL-3.0](LICENSE): you can build
+The package links above cover setup and usage. Siva is licensed under [AGPL-3.0](LICENSE): you can build
 on it, and if you distribute your changes or run them as a network service, you share their source under
 the same license.
 
@@ -303,8 +303,8 @@ to get started, read [CONTRIBUTING.md](CONTRIBUTING.md) before a pull request, a
 <a href="https://star-history.com/#530bhanuprakash-lgtm/siva-ai&Date">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=530bhanuprakash-lgtm/siva-ai&amp;type=Date&amp;theme=dark">
-    <img alt="Roamies star history chart" src="https://api.star-history.com/svg?repos=530bhanuprakash-lgtm/siva-ai&amp;type=Date">
+    <img alt="Siva star history chart" src="https://api.star-history.com/svg?repos=530bhanuprakash-lgtm/siva-ai&amp;type=Date">
   </picture>
 </a>
 
-<p align="center">If Roamies is useful to you, ⭐ star the repo so more people find it.</p>
+<p align="center">If Siva is useful to you, ⭐ star the repo so more people find it.</p>

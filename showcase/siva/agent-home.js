@@ -2,10 +2,10 @@
 // (its mini, what it's doing, how long, Stop), Allow / Don't allow when one waits for a yes, and, when one finishes,
 // a "made" shelf under it with what it made as tiles that open with one click. Same frame, glass and type as the
 // research card (agent-panel.js) and the ask field (ask-bar.js). Minis are drawn by minis.js.
-// The overlay is click-through, so the host asks Roamie.homeHit(x, y) (and on Linux Roamie.homeRects()).
-// API: Roamie.agentHome.event(e, { from }) .hatch([x, y]) .hatchOff() .send (set by host.js)
+// The overlay is click-through, so the host asks Siva.homeHit(x, y) (and on Linux Siva.homeRects()).
+// API: Siva.agentHome.event(e, { from }) .hatch([x, y]) .hatchOff() .send (set by host.js)
 (() => {
-  const R = window.Roamie;
+  const R = window.Siva;
   const INSET = 12;
   // Its top-left for its size [w, h] inside the safe area { top, right, bottom, left } of a [w, h] viewport.
   R.agentHomePlace = (size, safe, view) => {

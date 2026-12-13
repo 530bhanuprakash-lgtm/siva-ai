@@ -9,7 +9,7 @@ the Xcode Command Line Tools installed:
 
 ```bash
 git clone https://github.com/530bhanuprakash-lgtm/siva-ai.git
-cd Roamies/showcase/tauri
+cd Siva/showcase/tauri
 (cd sidecar && npm ci && npm test)
 ./build.sh dev        # debug build
 ./build.sh            # release bundle for this OS

@@ -1,6 +1,6 @@
 // "Sign in with Claude" runs replies through Claude Code: it drives the model loop with our system prompt, and our
 // tools are served to it as an in-process MCP server. Ported from GG Coder's core/claude-code (loop, events,
-// tool-bridge), cut to what Roamies uses. ClaudeCodeAgent has the surface sidekick.mjs uses of gg-agent's Agent.
+// tool-bridge), cut to what Siva uses. ClaudeCodeAgent has the surface sidekick.mjs uses of gg-agent's Agent.
 import { query as sdkQuery, startup as sdkStartup } from '@anthropic-ai/claude-agent-sdk';
 import { AgentStream, argumentHints, capToolResults, unknownToolMessage } from '@kenkaiiii/gg-agent';
 import { environmentSecrets, redactValue, resolveToolSchema } from '@kenkaiiii/gg-ai';
@@ -23,7 +23,7 @@ const SYNTHETIC_MODEL = '<synthetic>';
 const SPARE_IDLE_MS = 5 * 60_000; // a warm process unused this long is let go (it holds ~250 MB)
 
 // Claude Code runs our tools side by side only when they're marked read-only; the rest wait for each other.
-export const READ_ONLY_TOOLS = new Set(['web_search', 'web_fetch', 'read_file', 'list_files', 'search_files', 'take_screenshot', 'read_window', 'list_windows', 'desktop_snapshot', 'see_photo', 'about_roamies', 'list_commitments', 'list_jobs', 'use_skill']);
+export const READ_ONLY_TOOLS = new Set(['web_search', 'web_fetch', 'read_file', 'list_files', 'search_files', 'take_screenshot', 'read_window', 'list_windows', 'desktop_snapshot', 'see_photo', 'about_siva', 'list_commitments', 'list_jobs', 'use_skill']);
 
 const stripToolPrefix = (name) => (name.startsWith(TOOL_PREFIX) ? name.slice(TOOL_PREFIX.length) : name);
 const effortForThinking = (level) => (!level ? undefined : level === 'ultra' ? 'max' : level);
@@ -171,7 +171,7 @@ class SdkMessageMapper {
       if (text) this.syntheticError = text;
       return [];
     }
-    // SDK schema lookups count toward usage, not Roamies actions, learning or replay history.
+    // SDK schema lookups count toward usage, not Siva actions, learning or replay history.
     const visible = blocks.filter((b) => {
       if (b.type !== 'tool_use' || b.name !== 'ToolSearch') return true;
       this.#lookups.add(b.id);
@@ -375,7 +375,7 @@ function sdkOptions(o, resume, link) {
     strictMcpConfig: true,
     mcpServers: { [MCP_SERVER]: bridge.config },
     allowedTools,
-    canUseTool: async (name, toolInput) => (allowedTools.includes(name) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: `${name} is not available in Roamies.` }),
+    canUseTool: async (name, toolInput) => (allowedTools.includes(name) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: `${name} is not available in Siva.` }),
     includePartialMessages: true,
     pathToClaudeCodeExecutable: o.executable,
     env: { ...(o.env ?? process.env), ...(toolSearch ? { ENABLE_TOOL_SEARCH: 'true' } : {}), CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(MAX_TOOL_DESCRIPTION) },
@@ -583,7 +583,7 @@ export function claudeCodeInstaller({ resolve, ensure, log = () => {}, maxTries 
       if (bin) { tries = 0; return bin; }
       const last = running ? null : failed;
       start();
-      if (last && !running) throw new Error(`Claude Code didn't update: ${last?.message ?? last}. Quit and reopen Roamies to try again.`);
+      if (last && !running) throw new Error(`Claude Code didn't update: ${last?.message ?? last}. Quit and reopen Siva to try again.`);
       throw new Error(last ? `Claude Code didn't update: ${last?.message ?? last}` : CLAUDE_CODE_UPDATING);
     },
   };

@@ -1,5 +1,5 @@
 // Drawings with the capsule on (#246): the overlay's host.js and ink.js, run together as in desktop.html. With the
-// Roamie appearance a drawing takes the Sidekick as its pen; with the capsule it draws itself, so the Sidekick never
+// Siva appearance a drawing takes the Sidekick as its pen; with the capsule it draws itself, so the Sidekick never
 // shows beside the capsule. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,17 +36,17 @@ const notch = { enabled: false, active: false, yields: [], yieldTo(s) { notch.yi
 const sent = [];
 const window = {
   __TAURI__: { core: { invoke: (cmd, args) => { if (cmd === 'sidecar_send') sent.push(args.msg); return Promise.resolve(true); } } },
-  Roamie: { tiles: [{ creature: { agent } }], notch, ptr: () => false },
+  Siva: { tiles: [{ creature: { agent } }], notch, ptr: () => false },
 };
 const ctx = {
-  window, Roamie: window.Roamie, document: any(), navigator: { platform: 'Linux x86_64' }, performance, console,
+  window, Siva: window.Siva, document: any(), navigator: { platform: 'Linux x86_64' }, performance, console,
   Math, JSON, Promise, Set, Map, WeakMap, Array, Object, String, Number, RegExp, Date, Symbol, Error,
   addEventListener: noop, setTimeout, clearTimeout, setInterval: () => 0, clearInterval: noop, requestAnimationFrame,
   matchMedia: () => ({ matches: false, addEventListener: noop }), innerWidth: 1512, innerHeight: 982, devicePixelRatio: 2, Path2D: any(), Image: any(),
 };
 vm.createContext(ctx);
-for (const f of ['glass.js', 'ink.js', 'host.js']) vm.runInContext(fs.readFileSync(new URL(`../../../roamies/${f}`, import.meta.url), 'utf8'), ctx, { filename: f });
-const R = window.Roamie;
+for (const f of ['glass.js', 'ink.js', 'host.js']) vm.runInContext(fs.readFileSync(new URL(`../../../siva/${f}`, import.meta.url), 'utf8'), ctx, { filename: f });
+const R = window.Siva;
 assert.ok(R.ink, 'ink.js loaded');
 
 // An underline under something on screen (pointing at it) and a little cheer: both used the Sidekick.
@@ -54,10 +54,10 @@ const drawing = (id) => ({ type: 'draw', id, seg: 0, last: true, beats: [{ n: 0,
   { kind: 'underline', part: `${id}.u`, at: { rect: [200, 300, 240, 22] } },
   { kind: 'emote', name: 'hype' },
 ] }] });
-const play = async (id) => { window.__roamieHost({ kind: 'agent', e: drawing(id) }); await wait(0); await R.ink.whenIdle(); };
+const play = async (id) => { window.__sivaHost({ kind: 'agent', e: drawing(id) }); await wait(0); await R.ink.whenIdle(); };
 const clear = async () => { R.ink.clear({ all: true }); await wait(600); assert.equal(R.ink.loose, false, 'cleared'); };
 
-// The Roamie appearance: the drawing takes the Sidekick as its pen, and gives it back at the end.
+// The Siva appearance: the drawing takes the Sidekick as its pen, and gives it back at the end.
 await play('d1');
 assert.equal(seen.take, 1, 'without the capsule the Sidekick is the pen');
 assert.equal(seen.trace, 1, 'and its tip draws the line');
@@ -67,8 +67,8 @@ assert.equal(agent.visible, true);
 await clear();
 
 // Regression (#246): with the capsule on, a drawing or a pointing mark brought the Sidekick out beside the capsule.
-window.__roamieHost({ kind: 'notch', on: true });
-assert.equal(agent.visible, false, 'turning the capsule on sends the Roamie away (#165)');
+window.__sivaHost({ kind: 'notch', on: true });
+assert.equal(agent.visible, false, 'turning the capsule on sends the Siva away (#165)');
 frames = 0;
 await play('d2');
 assert.deepEqual(notch.yields, ['Showing you'], 'the capsule says what is happening');
@@ -83,12 +83,12 @@ assert.ok(sent.some((m) => m.type === 'draw_done' && m.id === 'd2'), 'the sideca
 await clear();
 
 // The capsule switched on while a drawing that took the pen is still going: the pen is still given back at the end.
-window.__roamieHost({ kind: 'notch', on: false });
+window.__sivaHost({ kind: 'notch', on: false });
 agent.visible = true;
-window.__roamieHost({ kind: 'agent', e: drawing('d3') });
+window.__sivaHost({ kind: 'agent', e: drawing('d3') });
 for (let i = 0; i < 100 && !agent.pen.held; i++) await wait(10);
-assert.equal(agent.pen.held, true, 'the Roamie appearance takes the pen');
-notch.enabled = true; // as the setting does mid-reply, when the Roamie is left where it is until the reply ends
+assert.equal(agent.pen.held, true, 'the Siva appearance takes the pen');
+notch.enabled = true; // as the setting does mid-reply, when the Siva is left where it is until the reply ends
 await R.ink.whenIdle();
 assert.equal(agent.pen.held, false, 'and lets it go even though the capsule came on meanwhile');
 assert.equal(seen.release, 2);

@@ -30,12 +30,12 @@ assert.match(side, /Moods: \$\{VOICE_CUES\.emotions\.filter\(\(e\) => !EMOTES\.i
 assert.match(voice, /Optional invisible body tag first: (?:\[\w+\] ){5}only\.[^\n]*Usually none\./, 'body tags are named as such');
 assert.match(voice, /voice carries feeling: square-bracket cues are performed, not shown\. Most replies want a fitting cue/, 'voice cues are named as such');
 // The app's manual is read on demand, not sent with every request.
-assert.match(text, /Roamies question call about_roamies first\. Answer from it; never invent features or settings\./, 'the prompt sends app questions to about_roamies');
-assert.match(side, /name: 'about_roamies',[^]*?execute: async \(\) => aboutRoamies\(/, 'about_roamies is a tool');
+assert.match(text, /Siva question call about_siva first\. Answer from it; never invent features or settings\./, 'the prompt sends app questions to about_siva');
+assert.match(side, /name: 'about_siva',[^]*?execute: async \(\) => aboutSiva\(/, 'about_siva is a tool');
 assert.ok(!side.includes('it saves one .log file in Downloads'), 'the manual is no longer in the system prompt');
 // One home per rule: how act_in_app pages and forms work is in its description, not repeated in the prompt.
 assert.ok(!/Long pages, feeds and lists:/.test(side) && !/a field that opens a calendar is clicked/.test(side), 'act_in_app details live in act_in_app');
-const host = readFileSync(fileURLToPath(new URL('../../../roamies/host.js', import.meta.url)), 'utf8');
+const host = readFileSync(fileURLToPath(new URL('../../../siva/host.js', import.meta.url)), 'utf8');
 const webCase = host.slice(host.indexOf("if (e.anim.tool === 'web')"), host.indexOf('jobs.push', host.indexOf("if (e.anim.tool === 'web')")));
 assert.ok(webCase && !/panel\(\)\?\.open/.test(webCase), 'a web lookup does not open the card by itself');
 // Regression: "how are you? draw something" drew first and said "I'm doing great" only after it, and the drawing's
