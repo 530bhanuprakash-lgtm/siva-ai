@@ -69,6 +69,7 @@ body { font-size: var(--t-body); letter-spacing: -.025em; }
   33% { -webkit-mask: var(--d2) 0 0 / 2px 2px; mask: var(--d2) 0 0 / 2px 2px; }
   67% { -webkit-mask: var(--d1) 0 0 / 2px 2px; mask: var(--d1) 0 0 / 2px 2px; }
   100% { opacity: 0; }
+}
 .frame svg:not([shape-rendering]) { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65; }
 /* Dynamic text stays in its own column, including while checking or installing an update. */
 .head { display: grid; grid-template-columns: 100px minmax(0, 1fr) min(9rem, 26%) 38px; align-items: safe center; gap: 6px; padding: 10px 14px 10px 6px; flex: none; max-height: 42%; overflow: auto; }
