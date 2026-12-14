@@ -58,8 +58,10 @@ import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL,
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { createTradingStore, isTradingBrokerTarget, isTradingIntent, tradingReport } from './trading.mjs';
 import { createGrowwReadClient, requestGrowwAccessToken } from './groww-read.mjs';
+import { createGrowwCredentialStore } from './groww-credentials.mjs';
 import { askDeepSeek, calculateScenarios, technicalIndicators } from './trading-analysis.mjs';
 import { resolveAppCommand } from './app-commands.mjs';
+import { createWindowsAppRegistry } from './windows-apps.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity } from './activity.mjs';
 import { canCircle, canSnap, cleanMics, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
@@ -143,9 +145,10 @@ const DEFAULTS = {
   fallbacks: ['', ''], // backup models, in order, for when the default hits its usage limit (limits.mjs)
   efforts: {}, // how hard each model slot thinks: default, each heavy job, backup1, backup2 ('' = automatic, 'off', or a level)
   notch: 'off', // where I appear: 'off' (beside the cursor, default), 'drop' (the capsule) or 'spread' (a Mac's notch; see notchMode)
-  onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, muteWhileTalking: true, volume: 100, autoListen: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: false, setupVersion: 0, size: 'default', look: 'classic', introDone: false,
+  onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, muteWhileTalking: true, volume: 100, autoListen: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: true, wakeWordDefaultVersion: 0, setupVersion: 0, size: 'default', look: 'classic', introDone: false,
   replies: 'text', // 'voice': spoken (with Fish Audio or Gemini) as well as shown
-  screenAccess: true, memoryEnabled: true, backgroundAgents: true, emergencyStopped: false,
+  screenAccess: false, memoryEnabled: true, backgroundAgents: true, emergencyStopped: false,
+  applicationPreferences: { preferredBrowser: '', chromeProfile: '', profileBehavior: 'ask', reuseExistingWindow: true, askBeforeClose: true },
   tradingMarketAnalysis: false, tradingAlerts: false, tradingLive: false, tradingFno: false,
   tradingWeeklyReport: false, tradingMonthlyReport: false, tradingAccuracyReport: false,
   keepReplies: false, // replies, and the card, stay on screen until clicked away or Esc (#213)
@@ -230,6 +233,13 @@ let routed = null, defaultPick = null;
 let turnWords = ''; // what they said this turn, verbatim: attached to every handoff (route, agents)
 const savedConfig = () => ({ ...config, ...userDefault(config, routed, defaultPick) });
 const saveConfig = () => writeJson(CONFIG_PATH, savedConfig(), { backup: true });
+// Hands-free is the default on supported desktops. Earlier builds saved the old default (false) into every
+// settings file, so migrate once; the Listening page switch remains an explicit microphone privacy control.
+if (WAKE_OK && (Number(config.wakeWordDefaultVersion) || 0) < 1) {
+  config.wakeWord = true;
+  config.wakeWordDefaultVersion = 1;
+  saveConfig();
+}
 
 // ---------- spoken replies (Fish Audio, Gemini or VoiceStudio) ----------
 // The key is the user's own: in the Keychain (macOS), DPAPI-encrypted (Windows) or the desktop's keyring (Linux),
@@ -260,10 +270,11 @@ async function voiceKey(id) {
   return shared ? [shared, 'shared'] : [null, false];
 }
 const secrets = createSecrets({ hands: process.env.SIVA_HANDS || '', dataDir: DATA_DIR });
+const growwCredentials = createGrowwCredentialStore(secrets);
 const trading = createTradingStore({ file: path.join(DATA_DIR, 'trading.enc'), secrets });
 let tradingReady = false, tradingProblem = null, tradingDeleteArmed = false;
-const GROWW_ACCESS = 'groww-access-token', GROWW_API_KEY = 'groww-api-key', GROWW_API_SECRET = 'groww-api-secret', GROWW_EXPIRY = 'groww-token-expiry';
-const growwState = { status: 'not_connected', hasAccessToken: false, hasApiCredentials: false, expiresAt: null, lastTestAt: null, message: '', profile: null, margin: null, holdings: [], refreshedAt: null };
+const GROWW_ACCESS = 'groww-access-token', GROWW_EXPIRY = 'groww-token-expiry';
+const growwState = { status: 'not_connected', hasAccessToken: false, hasApiKey: false, hasApiSecret: false, hasApiCredentials: false, expiresAt: null, lastTestAt: null, message: '', profile: null, margin: null, holdings: [], refreshedAt: null };
 let latestTradingAnalysis = null;
 const growwClient = (token) => createGrowwReadClient({ accessToken: token });
 const growwStatusText = () => growwState.status === 'connected' ? 'Connected' : growwState.status === 'expired' ? 'Access token expired or rejected' : growwState.status === 'saved_unverified' ? 'Credentials saved; test connection' : 'Not connected';
@@ -271,15 +282,15 @@ const growwExpiryForDirectToken = (now = Date.now()) => {
   const ist = new Date(now + 330 * 60_000), expiryIst = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), 6) - 330 * 60_000;
   return expiryIst > now ? expiryIst : expiryIst + 86_400_000;
 };
-const growwSummary = () => ({ status: growwState.status, statusText: growwStatusText(), hasAccessToken: growwState.hasAccessToken, hasApiCredentials: growwState.hasApiCredentials, expiresAt: growwState.expiresAt, lastTestAt: growwState.lastTestAt, message: growwState.message, profile: growwState.profile, margin: growwState.margin, holdings: growwState.holdings, refreshedAt: growwState.refreshedAt, analysis: latestTradingAnalysis });
+const growwSummary = () => ({ status: growwState.status, statusText: growwStatusText(), hasAccessToken: growwState.hasAccessToken, hasApiKey: growwState.hasApiKey, hasApiSecret: growwState.hasApiSecret, hasApiCredentials: growwState.hasApiCredentials, expiresAt: growwState.expiresAt, lastTestAt: growwState.lastTestAt, message: growwState.message, profile: growwState.profile, margin: growwState.margin, holdings: growwState.holdings, refreshedAt: growwState.refreshedAt, analysis: latestTradingAnalysis });
 const growwSafeError = (error) => String(error?.message ?? error ?? 'Groww request failed.').replace(/(?:Bearer\s+)?[A-Za-z0-9_-]{32,}/g, '[redacted]').slice(0, 260);
 async function readGrowwSecrets() {
-  const [token, apiKey, apiSecret, expiry] = await Promise.all([secrets.get(GROWW_ACCESS), secrets.get(GROWW_API_KEY), secrets.get(GROWW_API_SECRET), secrets.get(GROWW_EXPIRY)]);
-  growwState.hasAccessToken = !!token; growwState.hasApiCredentials = !!(apiKey && apiSecret);
+  const [{ apiKey, apiSecret }, token, expiry] = await Promise.all([growwCredentials.read(), secrets.get(GROWW_ACCESS), secrets.get(GROWW_EXPIRY)]);
+  growwState.hasAccessToken = !!token; growwState.hasApiKey = !!apiKey; growwState.hasApiSecret = !!apiSecret; growwState.hasApiCredentials = !!(apiKey && apiSecret);
   growwState.expiresAt = expiry && Number.isFinite(Number(expiry)) ? Number(expiry) : null;
   if (token && growwState.expiresAt != null && growwState.expiresAt <= Date.now()) growwState.status = 'expired';
   else if (token && growwState.status !== 'connected') growwState.status = 'saved_unverified';
-  else if (!token) growwState.status = 'not_connected';
+  else if (!token) growwState.status = growwState.hasApiKey || growwState.hasApiSecret ? 'saved_unverified' : 'not_connected';
   return { token, apiKey, apiSecret };
 }
 async function connectGroww(input = {}) {
@@ -298,9 +309,10 @@ async function connectGroww(input = {}) {
   const profile = await growwClient(credentials.accessToken).profile();
   const expiry = credentials.expiresAt == null ? '' : String(credentials.expiresAt);
   // Store only after Groww accepts the credential. All secrets go through the existing OS-protected store.
-  if (apiKey && apiSecret) { await secrets.set(GROWW_API_KEY, apiKey); await secrets.set(GROWW_API_SECRET, apiSecret); }
+  if (apiKey && apiSecret) { await growwCredentials.save('apiKey', apiKey); await growwCredentials.save('apiSecret', apiSecret); }
   await secrets.set(GROWW_ACCESS, credentials.accessToken);
   await secrets.set(GROWW_EXPIRY, expiry);
+  await readGrowwSecrets();
   growwState.status = 'connected'; growwState.hasAccessToken = true; growwState.hasApiCredentials = !!(apiKey && apiSecret) || growwState.hasApiCredentials;
   growwState.expiresAt = credentials.expiresAt; growwState.lastTestAt = Date.now(); growwState.message = credentials.expiresAt == null ? 'Connected; Groww did not provide an expiry timestamp, so validity will be checked on each request.' : 'Groww connection verified.';
   growwState.profile = { nseEnabled: profile.nse_enabled === true, bseEnabled: profile.bse_enabled === true, activeSegments: Array.isArray(profile.active_segments) ? profile.active_segments.filter((x) => ['CASH', 'FNO'].includes(x)) : [] };
@@ -320,8 +332,8 @@ async function testGrowwConnection() {
   return growwSummary();
 }
 async function disconnectGroww() {
-  await Promise.all([GROWW_ACCESS, GROWW_API_KEY, GROWW_API_SECRET, GROWW_EXPIRY].map((k) => secrets.delete(k)));
-  Object.assign(growwState, { status: 'not_connected', hasAccessToken: false, hasApiCredentials: false, expiresAt: null, lastTestAt: null, message: 'Groww credentials removed from SIVA.', profile: null, margin: null, holdings: [], refreshedAt: null });
+  await Promise.all([growwCredentials.removeAll(), secrets.delete(GROWW_ACCESS), secrets.delete(GROWW_EXPIRY)]);
+  Object.assign(growwState, { status: 'not_connected', hasAccessToken: false, hasApiKey: false, hasApiSecret: false, hasApiCredentials: false, expiresAt: null, lastTestAt: null, message: 'Groww credentials removed from SIVA.', profile: null, margin: null, holdings: [], refreshedAt: null });
   return growwSummary();
 }
 async function refreshGrowwAccount() {
@@ -514,8 +526,8 @@ const saveKeys = (k) => { config.keys = { ...k, write: k.write ?? 'off' }; saveC
 const sendKeys = () => send({ type: 'keybinds', ...keys(), write: HOTKEYS_OK ? keys().write : undefined });
 // How to talk, in a sentence: hold the keys, or on Wayland (where no app can watch the keyboard) press the shortcut
 // they bound to `siva --talk`, which starts listening and sends on a second press or a pause.
-const talkHow = () => (HOTKEYS_OK ? `Hold ${talkWords().replace('+', ' and ')}` : 'Press your talk shortcut');
-const talkHowLong = () => (HOTKEYS_OK ? `${talkHow()} while you talk` : 'Press your talk shortcut, talk, then press it again (or just pause)');
+const talkHow = () => WAKE_OK && config.wakeWord ? `say "Hey ${wakeName(config)}"` : (HOTKEYS_OK ? `hold ${talkWords().replace('+', ' and ')}` : 'press your talk shortcut');
+const talkHowLong = () => WAKE_OK && config.wakeWord ? `${talkHow()} and speak naturally` : (HOTKEYS_OK ? `${talkHow()} while you talk` : 'press your talk shortcut, talk, then press it again (or just pause)');
 const MAC = process.platform === 'darwin';
 // The capsule (notch.js in the overlay) on every desktop; its notch style only with a notched screen (macOS, notch_screen).
 // 'off' keeps me beside the cursor.
@@ -799,6 +811,7 @@ const userName = (() => {
 // ---------- tools ----------
 // The open request's voice, if replies are spoken: draw's beat lines are said on it, in order with the reply.
 let turnVoice = null;
+const appRegistry = createWindowsAppRegistry();
 const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn } = createTools({
   focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
   firedReminders: () => firedReminders,
@@ -818,6 +831,8 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   jobs: { changed: () => { scheduleJobs(); panel(); }, run: (id) => runJob(getJob(id), { now: true }) },
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
+  applicationRegistry: appRegistry,
+  applicationPreferences: () => config.applicationPreferences ?? DEFAULTS.applicationPreferences,
   // web_search's side search runs on the chat's own Anthropic sign-in; other providers use the keyless engines.
   sideSearch: async () => {
     if (config.provider !== 'anthropic') return null;
@@ -2630,6 +2645,23 @@ function menu() {
 // The panel that opens from the menu bar or tray icon: what's going on, memory and settings. It asks for the
 // state when it opens and gets it again after each change, at most once per tick, only while it's open.
 let panelOpen = false, panelQueued = false, panelAt = 0;
+let appDashboard = { entries: [], windows: [], profiles: [], checkedAt: null, error: null, windowsAvailable: false };
+async function refreshApplicationDashboard() {
+  if (process.platform !== 'win32') return;
+  try {
+    const entries = await appRegistry.list({ refresh: true });
+    const profiles = await appRegistry.profiles('chrome');
+    let windows = [], windowsAvailable = false;
+    if (HANDS_OK && config.screenAccess !== false && !config.emergencyStopped) {
+      try { windows = (await hands('windows')).windows ?? []; windowsAvailable = true; } catch {}
+    }
+    appDashboard = {
+      entries: entries.map((e) => ({ name: e.name, type: e.type, appId: !!e.appId, shortcut: !!e.shortcut, executable: !!e.executable, source: e.source })),
+      windows: windows.map((w) => ({ id: w.id, app: w.app, title: w.title })), profiles, checkedAt: Date.now(), error: null, windowsAvailable,
+    };
+  } catch (e) { appDashboard = { ...appDashboard, error: String(e?.message ?? e).slice(0, 220) }; }
+  panel();
+}
 async function openTradingStore() {
   if (tradingReady || tradingProblem) return;
   try { await trading.open(); tradingReady = true; }
@@ -2679,6 +2711,11 @@ function panelState() {
       errors: config.recentActivity === false ? [] : activity.recent.filter((r) => r.kind === 'bad').slice(0, 8),
     },
     screenAccess: config.screenAccess !== false && !config.emergencyStopped, memoryEnabled: config.memoryEnabled !== false, backgroundAgents: config.backgroundAgents !== false && !config.emergencyStopped, emergencyStopped: !!config.emergencyStopped,
+    applications: {
+      ...appDashboard,
+      preferences: { ...DEFAULTS.applicationPreferences, ...(config.applicationPreferences ?? {}) },
+      browsers: appDashboard.entries.filter((e) => /\b(chrome|edge|opera|firefox|brave|vivaldi)\b/i.test(e.name)),
+    },
     trading: {
       ready: tradingReady, problem: tradingProblem, data: ledger,
       groww: growwSummary(),
@@ -2695,7 +2732,7 @@ function panelState() {
     askKeys: HOTKEYS_OK ? writeSymbols() || null : null,
     // The Shortcuts page: the talk pairs, and the other shortcuts as people on this computer say them.
     shortcuts: HOTKEYS_OK ? {
-      talk: VOICE_OK ? { value: sortMods(keys().talk).join('+'), pairs: talkChords(process.platform).map((c) => [sortMods(c).join('+'), pairWords(c)]) } : null,
+      talk: VOICE_OK && process.platform !== 'win32' ? { value: sortMods(keys().talk).join('+'), pairs: talkChords(process.platform).map((c) => [sortMods(c).join('+'), pairWords(c)]) } : null,
       keys: ['summon', ...(SNAP_OK ? ['snap'] : []), 'list'].map((w) => ({ id: w, words: keyWords(keys()[w]) })),
     } : null,
     // The Shortcuts page's type-to-ask pick: the pairs talk isn't using, or off.
@@ -2902,7 +2939,7 @@ async function onCli(action) {
   logLine('cli', { action });
   if (action === 'list') return showList({ seconds: 20, toggle: true });
   if (action === 'ask') return onMenu('ask');
-  if (action !== 'talk' || !VOICE_OK) return;
+  if (action !== 'talk' || !VOICE_OK || process.platform === 'win32') return;
   if (!config.voice) return say(`Voice is off. Switch it on on the Listening page in ${PANEL}.`, 'happy');
   if (!voiceReady()) return startVoiceDownload();
   send({ type: 'talk_toggle' });
@@ -3454,6 +3491,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
   else if (m.type === 'panel_ask') panelAsk(m);
+  else if (m.type === 'panel_activity_remove') {
+    if (activity.remove(m.id)) { panel(); panelNote('Removed from Recent Activity. The conversation and saved memories are unchanged.'); }
+    else panelNote('That activity item is no longer available.', true);
+  }
   else if (m.type === 'panel_chat_new') {
     if (busy || queued) panelNote('Wait for the current reply to finish before starting a new conversation.', true);
     else { await freshSession('new'); panel(); panelNote('New conversation ready.'); }
@@ -3537,6 +3578,23 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       catch (e) { panelNote(String(e?.message ?? e).slice(0, 300), true); }
     }
   }
+  else if (m.type === 'trading:groww_credential_save') {
+    try {
+      await growwCredentials.save(m.field, typeof m.value === 'string' ? m.value.slice(0, 500) : '');
+      await readGrowwSecrets();
+      if (!growwState.hasAccessToken) growwState.status = 'saved_unverified';
+      growwState.message = growwState.hasApiCredentials ? 'Groww API key and secret saved securely. Test the connection to authenticate.' : `Groww ${m.field === 'apiKey' ? 'API key' : 'API secret'} saved securely. Save the other credential, then test the connection.`;
+      panel(); panelNote(`${m.field === 'apiKey' ? 'API key' : 'API secret'} saved in the protected credential store.`);
+    } catch { panelNote('Could not save that Groww credential in the protected credential store.', true); }
+  }
+  else if (m.type === 'trading:groww_credential_remove') {
+    try {
+      await growwCredentials.remove(m.field);
+      await readGrowwSecrets();
+      growwState.message = `${m.field === 'apiKey' ? 'Groww API key' : 'Groww API secret'} removed from SIVA.`;
+      panel(); panelNote(growwState.message);
+    } catch { panelNote('Could not remove that Groww credential from the protected credential store.', true); }
+  }
   else if (m.type === 'groww_connect') {
     const c = m.credentials ?? {};
     try { await connectGroww({ accessToken: typeof c.accessToken === 'string' ? c.accessToken.slice(0, 2000) : '', apiKey: typeof c.apiKey === 'string' ? c.apiKey.slice(0, 500) : '', apiSecret: typeof c.apiSecret === 'string' ? c.apiSecret.slice(0, 500) : '' }); panel(); panelNote('Groww connected and verified. SIVA will only read market/account data.'); }
@@ -3572,6 +3630,23 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       try { await runTradingAnalysis({ symbol: String(m.symbol ?? '').slice(0, 40), exchange: m.exchange === 'BSE' ? 'BSE' : 'NSE' }); panel(); panelNote('Groww market snapshot and DeepSeek-only interpretation are ready. All prices and scenarios are timestamped/hypothetical; no order was sent.'); }
       catch (e) { const message = growwSafeError(e); growwState.message = message; if (/HTTP 401|HTTP 403|token|authori[sz]/i.test(message)) growwState.status = 'expired'; panel(); panelNote(message, true); }
     }
+  }
+  else if (m.type === 'panel_apps_refresh') refreshApplicationDashboard();
+  else if (m.type === 'panel_app_preference') {
+    const key = String(m.key ?? ''), value = m.value;
+    const prefs = { ...DEFAULTS.applicationPreferences, ...(config.applicationPreferences ?? {}) };
+    if (key === 'preferredBrowser') {
+      const browser = String(value ?? '').slice(0, 120);
+      if (browser && !appDashboard.entries.some((x) => x.name === browser && /\b(chrome|edge|opera|firefox|brave|vivaldi)\b/i.test(x.name))) return panelNote('Choose a browser from the refreshed installed-app list.', true);
+      prefs.preferredBrowser = browser;
+    } else if (key === 'chromeProfile') {
+      const profile = String(value ?? '').slice(0, 80);
+      if (profile && !appDashboard.profiles.some((x) => x.directory === profile)) return panelNote('Choose a Chrome profile from the refreshed profile list.', true);
+      prefs.chromeProfile = profile;
+      prefs.profileBehavior = profile ? 'remember' : 'ask';
+    } else if (['reuseExistingWindow', 'askBeforeClose'].includes(key) && typeof value === 'boolean') prefs[key] = value;
+    else return;
+    config.applicationPreferences = prefs; saveConfig(); panel(); panelNote('Application preference saved on this computer.');
   }
   else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal(), openTradingStore(), readGrowwSecrets()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }

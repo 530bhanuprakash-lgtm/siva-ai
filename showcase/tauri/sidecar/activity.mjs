@@ -52,10 +52,12 @@ export function describe(name, args = {}) {
 export function createActivity({ max = 12, now = () => Date.now(), keep = () => true } = {}) {
   const recent = [];
   const running = new Map();
-  const add = (kind, text) => { if (!keep()) return; recent.unshift({ at: now(), kind, text }); recent.length = Math.min(recent.length, max); };
+  let nextId = 1;
+  const add = (kind, text) => { if (!keep()) return; recent.unshift({ id: nextId++, at: now(), kind, text }); recent.length = Math.min(recent.length, max); };
   return {
     recent,
     clear() { recent.length = 0; },
+    remove(id) { const i = recent.findIndex((item) => item.id === id); if (i < 0) return false; recent.splice(i, 1); return true; },
     asked(text) { add('ask', short(text, 80)); },
     // A drawing handed part of the work on: said in the list like anything else it did.
     handoff(task) { add('did', `Handed off: ${short(task, 60)}`); },

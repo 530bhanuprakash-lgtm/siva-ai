@@ -30,6 +30,18 @@ pub struct Scan {
     pub distance: Option<usize>,
 }
 
+/// A short first fragment that Parakeet can return separately when the speaker pauses between the greeting and name.
+/// The voice loop holds these locally and joins only the very next fragment; ordinary conversation isn't rewritten.
+pub fn is_prefix(text: &str) -> bool {
+    let words = tokens(text);
+    matches!(words.as_slice(), [one] if ["hey", "hi", "hay", "heya", "hiya", "wake"].contains(&one.word.as_str()))
+        || matches!(words.as_slice(), [one, two] if one.word == "wake" && two.word == "up")
+}
+
+pub fn join_prefix(prefix: &str, fragment: &str) -> String {
+    format!("{} {}", prefix.trim(), fragment.trim())
+}
+
 impl WakeWord {
     pub fn custom(&self) -> Option<&str> {
         self.custom.as_deref()
@@ -258,6 +270,30 @@ mod tests {
             ("", None),
         ] {
             check(&w, text, want);
+        }
+    }
+
+    #[test]
+    fn only_a_bare_greeting_or_wake_up_is_held_for_the_next_fragment() {
+        for text in ["Hey", "Hi!", "Wake", "Wake up"] {
+            assert!(is_prefix(text), "{text:?} can be joined to the next short wake fragment");
+        }
+        for text in ["Hey there", "wake me up", "open WhatsApp", "Siva is great", ""] {
+            assert!(!is_prefix(text), "{text:?} isn't a partial wake phrase");
+        }
+    }
+
+    #[test]
+    fn a_pause_between_greeting_and_name_still_matches_the_wake_phrase() {
+        let w = WakeWord::default();
+        for (first, second, expected) in [
+            ("Hey", "Siva, what time is it?", Some("what time is it?")),
+            ("Hey", "Shiva, open WhatsApp", Some("open WhatsApp")),
+            ("Wake up", "Jarvis, tell me the weather", Some("tell me the weather")),
+            ("Hi", "there", None),
+        ] {
+            let joined = join_prefix(first, second);
+            assert_eq!(w.match_rest(&joined).as_deref(), expected, "{joined:?}");
         }
     }
 

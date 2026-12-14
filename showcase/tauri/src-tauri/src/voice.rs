@@ -58,6 +58,9 @@ pub(crate) fn start_voice(app: &AppHandle) {
     let chord = app.state::<TalkChord>().0.lock().unwrap().join(",");
     let mut cmd = Command::new(bin);
     cmd.arg("--chord").arg(chord);
+    // Windows activation is hands-free; there is no Ctrl+Alt talk shortcut to press or configure.
+    #[cfg(windows)]
+    cmd.arg("--wake-only");
     if let Some(dir) = app.state::<VoiceModel>().0.lock().unwrap().clone() {
         cmd.arg("--model").arg(dir);
     }

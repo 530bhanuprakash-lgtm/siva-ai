@@ -21,7 +21,8 @@
   let state = null, tab = 'home', deferred = false;
   // What's open in the panel itself: a key field (provider id, 'fish' or 'gemini'), the row action waiting for its
   // Confirm, each long list's page (pg) and how many rows fit on one (per, measured), Memory's tab and its search.
-  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, rec: null, mtab: 'facts', projectId: null, tabs: {}, q: '', chatQ: '', chatDraft: '', bindShown: new Set() };
+  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, rec: null, mtab: 'facts', projectId: null, tabs: {}, q: '', appQ: '', chatQ: '', chatDraft: '', bindShown: new Set() };
+  let appRefreshRequested = false;
   let armTimer = 0;
   const disarm = () => { clearTimeout(armTimer); if (ui.arm) { ui.arm = null; return true; } return false; };
 
@@ -205,7 +206,8 @@
     bad: 'M22 12a10 10 0 11-20 0 10 10 0 0120 0M12 7v6m0 4v.1',
     power: 'M12 2v9M7 5a9 9 0 1010 0',
     update: 'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 00-15-3m-1 5a8 8 0 0015 3',
-    stop: 'M5 5h14v14H5z'
+    stop: 'M5 5h14v14H5z',
+    apps: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'
   };
   const icon = (name) => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -215,7 +217,7 @@
     path.setAttribute('d', paths[name]); svg.append(path);
     return svg;
   };
-  for (const page of ['home', 'memory', 'abilities']) $(`nav-${page}`).prepend(icon(page));
+  for (const page of ['home', 'memory', 'abilities', 'applications']) $(`nav-${page}`).prepend(icon(page === 'applications' ? 'apps' : page));
   $('head-quit').prepend(icon('power'));
   $('head-model').append(icon('down'));
   $('head-accounts').onclick = () => { ui.tabs.model = 'accounts'; show('model', true); };
@@ -506,7 +508,7 @@
     };
     return [
       el('div', { className: 'mhead' }, el('h2', { textContent: 'Trading' }), btn('Export JSON', download, { disabled: !data, k: 'trading-export' })),
-      group('Groww API · analysis only', 'Credentials are stored in the operating system protected secret store and never in SIVA settings or logs. Requires an active Groww Trading API subscription. SIVA never places, edits, or cancels orders.', null,
+      group('Groww API · analysis only', 'Save the API key and API secret independently in the operating system protected credential store, then test the connection. Values never appear in SIVA settings or logs. Requires an active Groww Trading API subscription. SIVA never places, edits, or cancels orders.', null,
         el('p', { className: groww.status === 'connected' ? 'good' : groww.status === 'expired' ? 'bad' : 'why', textContent: `Connection: ${groww.statusText ?? 'Not connected'}. ${groww.message ?? ''}` }),
         groww.expiresAt ? el('p', { className: 'why', textContent: `Access token expiry: ${new Date(groww.expiresAt).toLocaleString()}. API keys are retained separately; their lifetime is not inferred from token expiry.` }) : null,
         el('form', { className: 'trading-form', on: { submit: (e) => {
@@ -514,8 +516,18 @@
           send({ type: 'groww_connect', credentials: { accessToken: val('groww-access-token'), apiKey: val('groww-api-key'), apiSecret: val('groww-api-secret') } }); f.reset();
         } } },
           field('Access token (expires daily at 6:00 AM IST)', 'password', 'groww-access-token', '', { autoComplete: 'new-password', maxLength: 2000 }),
-          field('API key (optional alternative)', 'password', 'groww-api-key', '', { autoComplete: 'new-password', maxLength: 500 }),
-          field('API secret (only for token generation)', 'password', 'groww-api-secret', '', { autoComplete: 'new-password', maxLength: 500 }),
+          el('div', { className: 'trading-credential' },
+            field('API key', 'password', 'groww-api-key', '', { autoComplete: 'new-password', maxLength: 500 }),
+            el('p', { className: 'why', textContent: groww.hasApiKey ? 'Saved securely on this device.' : 'Not saved.' }),
+            el('div', { className: 'trading-actions' },
+              btn('Save API key', () => { const input = document.querySelector('[data-k="groww-api-key"]'); const value = input?.value ?? ''; if (!value.trim()) return input?.focus(); send({ type: 'trading:groww_credential_save', field: 'apiKey', value }); input.value = ''; }, { k: 'trading:groww-save-api-key' }),
+              btn('Remove', () => { if (window.confirm('Remove the saved Groww API key from SIVA?')) send({ type: 'trading:groww_credential_remove', field: 'apiKey' }); }, { kind: 'danger', k: 'trading:groww-remove-api-key', disabled: !groww.hasApiKey }))),
+          el('div', { className: 'trading-credential' },
+            field('API secret (used to generate access tokens)', 'password', 'groww-api-secret', '', { autoComplete: 'new-password', maxLength: 500 }),
+            el('p', { className: 'why', textContent: groww.hasApiSecret ? 'Saved securely on this device.' : 'Not saved.' }),
+            el('div', { className: 'trading-actions' },
+              btn('Save API secret', () => { const input = document.querySelector('[data-k="groww-api-secret"]'); const value = input?.value ?? ''; if (!value.trim()) return input?.focus(); send({ type: 'trading:groww_credential_save', field: 'apiSecret', value }); input.value = ''; }, { k: 'trading:groww-save-api-secret' }),
+              btn('Remove', () => { if (window.confirm('Remove the saved Groww API secret from SIVA?')) send({ type: 'trading:groww_credential_remove', field: 'apiSecret' }); }, { kind: 'danger', k: 'trading:groww-remove-api-secret', disabled: !groww.hasApiSecret }))),
           el('button', { className: 'px btn primary', type: 'submit', textContent: groww.hasAccessToken ? 'Connect / Update' : 'Connect Groww' })),
         el('div', { className: 'trading-actions' },
           btn('Test connection', () => send({ type: 'trading:groww_test' }), { k: 'trading:groww-test' }),
@@ -651,7 +663,8 @@
     const row = (r) => el('li', { className: `item ${r.kind}` },
       icon(r.kind === 'bad' ? 'bad' : r.kind === 'ask' ? 'ask' : 'abilities'),
       el('span', { className: 'text', dir: 'auto', textContent: r.kind === 'ask' ? `“${r.text}”` : r.text }),
-      el('span', { className: 'meta', textContent: ago(r.at) }));
+      el('span', { className: 'meta', textContent: ago(r.at) }),
+      btn('×', () => send({ type: 'panel_activity_remove', id: r.id }), { k: `activity-remove:${r.id}`, aria: 'Remove from Recent Activity', title: 'Remove from Recent Activity' }));
     return el('div', { className: 'feed' }, el('div', { className: 'ghead' }, el('h2', { textContent: 'Recent activity' })),
       state.recent.length ? el('ul', { id: 'activity', className: 'list', tabIndex: 0, 'aria-label': 'Recent activity' }, state.recent.map(row))
         : el('p', { className: 'empty', textContent: EMPTY }));
@@ -770,6 +783,45 @@
         armed('Remove', 'Confirm', `skill:forget:${x.slug}`, `skill:forget:${x.slug}`, `Remove the skill ${x.name}`))),
     { label: 'Skills', empty: `None yet. Say “remember how to do this” after I've done something.` });
     return { body: [el('div', { className: 'group paged' }, box)], foot: foot(k.length ? el('p', { className: 'usage', textContent: `${k.length} skill${k.length === 1 ? '' : 's'}` }) : null, nav) };
+  }
+  function applicationsPage() {
+    const apps = state.applications ?? { entries: [], windows: [], profiles: [], browsers: [], preferences: {}, checkedAt: null };
+    if (!apps.checkedAt && !apps.error && !appRefreshRequested && state.os === 'win') {
+      appRefreshRequested = true;
+      send({ type: 'panel_apps_refresh' });
+    }
+    const refreshApps = () => { appRefreshRequested = true; send({ type: 'panel_apps_refresh' }); };
+    const prefs = apps.preferences ?? {};
+    const browserNames = [...new Set((apps.browsers ?? []).map((x) => x.name))].sort((a, b) => a.localeCompare(b));
+    const browserSelect = el('select', { 'aria-label': 'Preferred browser', on: { change: (e) => send({ type: 'panel_app_preference', key: 'preferredBrowser', value: e.target.value }) } },
+      el('option', { value: '', textContent: 'Use installed app or system default', selected: !prefs.preferredBrowser }), ...browserNames.map((name) => el('option', { value: name, textContent: name, selected: name === prefs.preferredBrowser })));
+    const profileSelect = el('select', { 'aria-label': 'Preferred Chrome profile', disabled: !(apps.profiles?.length), on: { change: (e) => send({ type: 'panel_app_preference', key: 'chromeProfile', value: e.target.value }) } },
+      el('option', { value: '', textContent: 'Ask when Chrome has multiple profiles', selected: !prefs.chromeProfile }), ...(apps.profiles ?? []).map((x) => el('option', { value: x.directory, textContent: x.name, selected: x.directory === prefs.chromeProfile })));
+    const entries = (apps.entries ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    const { box, nav } = paged('installed-apps', entries, (x) => el('li', { className: 'item mem' },
+      el('span', { className: 'text', dir: 'auto', textContent: x.name, title: x.name },
+        el('small', { textContent: `${x.type === 'pwa' ? 'Installed web app' : x.type === 'packaged' ? 'Windows packaged app' : 'Windows desktop app'} · ${x.appId ? 'Windows app registration' : x.shortcut ? 'registered shortcut' : 'registered executable path'}` })),
+      el('span', { className: 'ok', textContent: x.appId || x.shortcut || x.executable ? 'Launch ready' : 'Registration only' })), { label: 'Installed applications', empty: apps.error ? 'Refresh failed.' : 'Refresh the inventory to discover installed applications.' });
+    const running = (apps.windows ?? []).slice().sort((a, b) => a.app.localeCompare(b.app));
+    const { box: runningBox, nav: runningNav } = paged('running-apps', running, (x) => el('li', { className: 'item mem' },
+      el('span', { className: 'text', dir: 'auto', textContent: x.app, title: x.title || x.app }, el('small', { textContent: x.title || 'Open window' })),
+      el('span', { className: 'ok', textContent: `Window ${x.id}` })), { label: 'Running application windows', empty: apps.windowsAvailable ? 'No visible application windows were found.' : 'Turn on Screen Assistance to view open application windows.' });
+    const refreshed = apps.checkedAt ? new Date(apps.checkedAt).toLocaleString() : 'Not refreshed yet';
+    return [
+      group('Application inventory', 'Windows Start Apps, packaged registrations, bounded Start Menu/Desktop shortcuts and registered App Paths. This does not scan the whole drive.', entries.length,
+        btn('Refresh Applications', refreshApps, { k: 'app-refresh' }),
+        el('p', { className: apps.error ? 'bad' : 'why', textContent: apps.error ? `Refresh failed: ${apps.error}` : `Last refreshed: ${refreshed}` }),
+        el('div', { className: 'group paged' }, box), foot(null, nav)),
+      group('Running Applications', 'Window state is read only here. Use SIVA by voice or chat to focus, move, resize, minimize, maximize, restore or gracefully close a window.', running.length,
+        el('div', { className: 'group paged' }, runningBox), foot(null, runningNav)),
+      group('Application preferences', 'These preferences are saved locally. Selecting a Chrome profile reuses its existing browser data; it never reads stored passwords.', null,
+        el('div', { className: 'setting' }, el('span', {}, 'Preferred browser', el('small', { textContent: 'Used for websites when you do not name a browser.' })), el('span', { className: 'px field select' }, browserSelect)),
+        el('div', { className: 'setting' }, el('span', {}, 'Preferred Chrome profile', el('small', { textContent: 'Used when profile selection is remembered. Explicit profile requests take precedence.' })), el('span', { className: 'px field select' }, profileSelect)),
+        toggle('Reuse an existing app window', 'Focus a matching visible window before launching another instance.', prefs.reuseExistingWindow !== false, () => send({ type: 'panel_app_preference', key: 'reuseExistingWindow', value: prefs.reuseExistingWindow === false }), 'app-reuse'),
+        toggle('Ask before closing windows', 'The application can still show its own unsaved-work prompt.', prefs.askBeforeClose !== false, () => send({ type: 'panel_app_preference', key: 'askBeforeClose', value: prefs.askBeforeClose === false }), 'app-close-confirm')),
+      group('Automation capabilities', 'Native launch is supported for discovered registrations and shortcuts. Window controls use the Windows helper and verify the resulting state. UI Automation depends on each app exposing accessible controls; official application APIs are not assumed.', null,
+        el('p', { className: 'why', textContent: apps.windowsAvailable ? 'Windows helper available. App actions still require existing permissions and confirmations.' : 'Window management needs the Windows helper and Screen Assistance.' }))
+    ];
   }
   function factList() {
     const f = state.facts, q = ui.q.trim().toLowerCase();
@@ -1274,7 +1326,7 @@
       ? group('Voice input', null, null,
         toggle('Voice control', v.download
           ? (v.download.status === 'downloading' ? `Downloading the voice model… ${v.download.pct}%` : v.download.status === 'error' ? 'The download failed' : `Needs a ${v.download.size} download`)
-          : v.keys ? `Hold ${v.keys} to talk` : 'Press your talk shortcut to talk', v.on, () => act('voice'), 'voice'),
+          : v.wake && v.wakeWord ? `Wake word active: say “Hey ${v.wakeName || 'Siva'}”.` : v.wake ? 'Turn on the wake word to start talking by voice.' : 'Voice input is available on this computer.', v.on, () => act('voice'), 'voice'),
         v.download && v.download.status !== 'downloading' ? el('div', { className: 'links' }, link(v.download.status === 'error' ? 'Retry the download' : `Download (${v.download.size})`, () => act('voicedl'), { k: 'voicedl' })) : null,
         micPicker(v),
         v.groqSttAvailable ? el('div', { className: 'reveal', 'data-anim': 'groq-stt' },
@@ -1326,7 +1378,7 @@
     }
     if (!sc) return [group('Shortcuts', 'This computer doesn’t allow shortcuts that work from anywhere.', null)];
     return [
-      sc.talk ? group('Talk', 'Tap for hands-free mode.', null,
+      state.os !== 'win' && sc.talk ? group('Talk', 'Tap for hands-free mode.', null,
         shortcutPicks('Talk keys', 'talk', sc.talk)) : null,
       w ? group('Type to me', 'Type beside the cursor.', null,
         shortcutPicks('Type-to-ask keys', 'write', { ...w, pairs: [...w.pairs, ['off', 'Off']] })) : null,
@@ -1415,7 +1467,7 @@
         state.gameMode != null ? toggle('Game mode', 'I move to the edge in fullscreen games.', state.gameMode, () => act('gamemode'), 'gamemode') : null,
       ),
       group('Privacy & Permissions', 'These controls are enforced by the sidecar. Screen access is on-demand only; SIVA does not watch continuously.', null,
-        toggle('Screen assistance', 'Allow screenshots and reading the active window when you ask.', state.screenAccess !== false, () => act('screenaccess'), 'screenaccess'),
+        toggle('Screen assistance', 'Allow SIVA to read the active window or capture a screen only when you ask. Off by default.', state.screenAccess === true, () => act('screenaccess'), 'screenaccess'),
         state.voice ? toggle('Microphone and voice', 'Disable mic input, wake word, and spoken responses.', !!state.voice.on, () => act('voice'), 'voice') : null,
         toggle('Optional memory', 'Pause saving and recalling personal facts and project context. Existing records stay available to view or delete.', state.memoryEnabled !== false, () => act('memoryenabled'), 'memoryenabled'),
         toggle('Background agents', 'Allow explicitly requested or scheduled work to run in separate processes.', state.backgroundAgents !== false, () => act('backgroundagents'), 'backgroundagents'),
@@ -1490,7 +1542,7 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, chat: chats, work: workCenter, memory, trading: tradingPage, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
+  const PANES = { home, chat: chats, work: workCenter, memory, trading: tradingPage, applications: applicationsPage, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
@@ -1709,7 +1761,7 @@
     const CLAUDE_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
     const s = {
       version: '0.9.0', os: /Win/.test(navigator.platform) ? 'win' : 'mac',
-      work: { agents: [], jobs: [], errors: [] }, screenAccess: true, memoryEnabled: true, backgroundAgents: true, emergencyStopped: false,
+      work: { agents: [], jobs: [], errors: [] }, screenAccess: false, memoryEnabled: true, backgroundAgents: true, emergencyStopped: false,
       trading: { ready: true, data: { counts: { transactions: 0, analyses: 0, predictions: 0, approvals: 0 }, transactions: [], analyses: [], predictions: [], approvals: [] }, reports: Object.fromEntries(['daily', 'weekly', 'monthly'].map((k) => [k, { buys: 0, sells: 0, turnover: 0, investedCapital: 0, realizedPnl: null, unrealizedPnl: null, charges: 0, excludedUnverified: 0 }])) },
       status: { state: 'ready', text: 'Ready' }, busy: false, canNew: true,
       model: q.has('effort') ? { provider: 'local', id: 'local/gpu-box/qwen3', name: 'Qwen3', providerLabel: 'Local models' } : { provider: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', providerLabel: 'Anthropic' },
@@ -1733,12 +1785,12 @@
       ],
       loggingIn: null,
       recent: [
-        { at: at - 20e3, kind: 'did', text: 'Saved to memory' },
-        { at: at - 25e3, kind: 'did', text: 'Searched the web' },
-        { at: at - 30e3, kind: 'ask', text: "what's a good name for the new release?" },
-        { at: at - 9 * 60e3, kind: 'bad', text: "Couldn't finish: read budget.xlsx" },
-        { at: at - 9.2 * 60e3, kind: 'did', text: 'Looked at your screen' },
-        { at: at - 9.4 * 60e3, kind: 'ask', text: 'what does this error mean' },
+        { id: 1, at: at - 20e3, kind: 'did', text: 'Saved to memory' },
+        { id: 2, at: at - 25e3, kind: 'did', text: 'Searched the web' },
+        { id: 3, at: at - 30e3, kind: 'ask', text: "what's a good name for the new release?" },
+        { id: 4, at: at - 9 * 60e3, kind: 'bad', text: "Couldn't finish: read budget.xlsx" },
+        { id: 5, at: at - 9.2 * 60e3, kind: 'did', text: 'Looked at your screen' },
+        { id: 6, at: at - 9.4 * 60e3, kind: 'ask', text: 'what does this error mean' },
       ],
       usage: { requests: 14, tokens: 31240, input: 18400, cacheRead: 96500, cacheWrite: 2140, out: 10700 },
       usageHistory: [8, 0, 12, 41, 27, 5, 0, 19, 64, 38, 22, 0, 47, 31].map((k, i) => ({ day: new Date(at - (13 - i) * 864e5).toLocaleDateString('en-CA'), tokens: k * 1000, requests: Math.round(k / 2) })),
@@ -1799,7 +1851,7 @@
       const things = ['Prefers short answers', 'Drinks oat flat whites', 'Works late on Thursdays', 'Has a cat called Miso', 'Training for a 10k in March', 'Learning Japanese', 'Uses Figma for design', 'Ships on Fridays', 'Allergic to peanuts', 'Sister is called Ana'];
       s.facts = Array.from({ length: 100 }, (_, i) => ({ id: `f${i}`, text: `${things[i % things.length]}${i >= things.length ? ` (${Math.floor(i / things.length) + 1})` : ''}` }));
       s.commitments = Array.from({ length: 14 }, (_, i) => ({ id: `c${i}`, text: `Follow up on item ${i + 1}`, when: 'Fri 7 Nov, 10:00', overdue: i < 2 }));
-      s.recent = Array.from({ length: 30 }, (_, i) => ({ ...s.recent[i % s.recent.length], at: at - i * 70e3 }));
+      s.recent = Array.from({ length: 30 }, (_, i) => ({ ...s.recent[i % s.recent.length], id: i + 1, at: at - i * 70e3 }));
     }
     // ?problem: an error was shown earlier (About gets Copy last error). ?note=bad: a failed save, with Copy details.
     // ?update=failed: the last check for updates failed (the button's tooltip says why).
@@ -1839,6 +1891,7 @@
       }
       // A look change comes back as new state, as from the sidecar, so the Siva's reaction can be seen.
       if (args.msg?.type === 'copy_problem') setTimeout(() => window.__panel({ kind: 'copied', which: 'problem', ok: q.get('copy') !== 'fail' }), 150);
+      if (args.msg?.type === 'panel_activity_remove') { s.recent = s.recent.filter((r) => r.id !== args.msg.id); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); return null; }
       const id = args.msg?.id ?? '';
       if (id.startsWith('model:')) {
         const spec = id.slice(6), provider = spec.split(':')[0], model = findModel(spec);

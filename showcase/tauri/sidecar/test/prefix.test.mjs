@@ -72,7 +72,8 @@ const { hasHands } = await import('../platform.mjs');
 const hands = hasHands(process.platform, process.env.SIVA_HANDS), linux = hands && process.platform === 'linux';
 const full = [
   'take_screenshot', 'pin_avatar', ...(hands ? ['list_windows', ...(linux ? ['window_control', 'pointer_drag'] : []), 'read_window', 'act_in_app'] : []),
-  'draw', 'see_photo', 'read_file', 'list_files', 'search_files', 'write_file', 'run_command', 'web_search', 'web_fetch', 'open',
+  'draw', 'see_photo', 'read_file', 'list_files', 'search_files', 'write_file', 'run_command', 'web_search', 'web_fetch',
+  ...(process.platform === 'win32' ? ['installed_applications'] : []), 'open',
   'remember_commitment', 'update_commitment', 'forget_fact', 'plan_steps', 'show_list', 'snooze_reminder', 'list_commitments',
   'schedule_job', 'update_job', 'list_jobs', 'use_skill', 'install_skill', 'save_skill', 'forget_skill',
   ...(hands ? ['start_focus', 'stop_focus'] : []), 'about_siva', 'send_agent', 'tell_agent', 'stop_agent', 'answer_agent', 'agent_report',

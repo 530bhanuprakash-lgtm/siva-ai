@@ -9,6 +9,15 @@ vm.runInNewContext(fs.readFileSync(new URL('../../../siva/core.js', import.meta.
   window, Math, Map, performance, matchMedia: () => ({ matches: false, addEventListener: noop }), addEventListener: noop, document: { addEventListener: noop },
 });
 const { hitRects } = window.Siva;
+const doubleClick = window.Siva.doubleClickDetector(420, 18);
+const target = {};
+assert.equal(doubleClick(target, 10, 10, 100), false, 'first click waits for a possible second click');
+assert.equal(doubleClick(target, 12, 11, 400), true, 'same target within the time and distance limits is a double-click');
+assert.equal(doubleClick(target, 10, 10, 500), false, 'a double-click consumes both clicks');
+assert.equal(doubleClick({}, 10, 10, 550), false, 'clicks on separate characters do not combine');
+assert.equal(doubleClick(target, 10, 10, 600), false, 'the next click starts a new pair');
+assert.equal(doubleClick(target, 40, 10, 700), false, 'a distant second click does not pin');
+assert.equal(doubleClick(target, 10, 10, 800), false, 'a late second click does not pin');
 const plain = (a) => Array.from(a);
 const inRect = (r) => (x, y) => x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
 const covers = (rects, x, y) => { for (let i = 0; i < rects.length; i += 4) if (inRect(rects.slice(i, i + 4))(x, y)) return true; return false; };

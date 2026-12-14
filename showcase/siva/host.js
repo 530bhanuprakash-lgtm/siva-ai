@@ -142,13 +142,14 @@
     field.type = m.mask ? 'password' : 'text';
     // The question goes in the placeholder, so the bubble reads "Paste your API key…" until you type.
     const question = m.prompt || m.placeholder || '';
-    // A yes/no: Allow answers yes, any other button no. The field only takes keys then (Y, N, Tab, arrows, Enter).
+    // Binary choices are returned as yes/no for existing permission checks. Longer lists return the selected label.
     const choices = Array.isArray(m.choices) && m.choices.length ? m.choices.map(String) : null;
+    const answerChoice = (i) => choices?.length === 2 ? (i === 0 ? 'yes' : null) : choices?.[i] ?? null;
     const h = capR() && choices && !m.mask
-      ? N().prompt(question, choices, (i) => finishAsk(i === 0 ? 'yes' : null))
-      : a.prompt({ placeholder: question, mask: m.mask, onPress: focusField, choices, onChoose: (i) => finishAsk(i === 0 ? 'yes' : null) });
+      ? N().prompt(question, choices, (i) => finishAsk(answerChoice(i)))
+      : a.prompt({ placeholder: question, mask: m.mask, onPress: focusField, choices, onChoose: (i) => finishAsk(answerChoice(i)) });
     ask = { id: m.id, h, choices, sel: -1, label: null };
-    if (choices) { ask.label = field.getAttribute('aria-label'); field.setAttribute('aria-label', `${question} Press Y to allow or N to decline.`); }
+    if (choices) { ask.label = field.getAttribute('aria-label'); field.setAttribute('aria-label', choices.length === 2 ? `${question} Press Y to allow or N to decline.` : `${question} Select an option with the number keys, Tab, arrow keys, or a button.`); }
     focusField();
   };
   // The bubble draws the caret where the field has it, so moving back to fix a word shows where typing goes.
@@ -162,13 +163,14 @@
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       e.preventDefault();
       const n = ask.choices.length, key = e.key.toLowerCase();
-      if (key === 'y') finishAsk('yes');
-      else if (key === 'n' || key === 'escape') finishAsk(null);
+      if (n === 2 && key === 'y') finishAsk('yes');
+      else if ((n === 2 && key === 'n') || key === 'escape') finishAsk(null);
+      else if (n > 2 && /^[1-9]$/.test(key) && Number(key) <= n) finishAsk(choices[Number(key) - 1]);
       else if (key === 'tab' || key === 'arrowright' || key === 'arrowleft') {
         const back = key === 'arrowleft' || (key === 'tab' && e.shiftKey);
         ask.sel = ask.sel < 0 ? (back ? n - 1 : 0) : (ask.sel + (back ? n - 1 : 1)) % n;
         ask.h.select(ask.sel);
-      } else if ((key === 'enter' || key === ' ') && ask.sel >= 0) finishAsk(ask.sel === 0 ? 'yes' : null);
+      } else if ((key === 'enter' || key === ' ') && ask.sel >= 0) finishAsk(answerChoice(ask.sel));
       return;
     }
     setTimeout(syncField, 0); // arrows, Home and End move the caret without an input event

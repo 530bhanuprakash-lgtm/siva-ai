@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread::sleep;
 use std::time::Duration;
 use windows::core::{BOOL, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT, TRUE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT, TRUE, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
@@ -21,7 +21,8 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumChildWindows, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, GWL_EXSTYLE, SW_RESTORE, WS_EX_TOOLWINDOW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, GWL_EXSTYLE,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, WM_CLOSE, WS_EX_TOOLWINDOW,
 };
 
 pub fn hwnd(id: i64) -> HWND {
@@ -364,6 +365,74 @@ pub fn win_info(w: &Win) -> Value {
 
 pub fn no_window(target: &str) -> String {
     format!("No matching window is open{}.", target.strip_prefix("app:").map(|n| format!(" for {n}")).unwrap_or_default())
+}
+
+/// Manage one validated window without terminating its process. Close posts WM_CLOSE so the app can show its own
+/// unsaved-work dialog; this helper never clicks through or dismisses that prompt.
+pub fn control_window(target: &str, action: &str, requested_rect: Option<(i32, i32, i32, i32)>) -> Value {
+    let all = windows();
+    let candidates: Vec<Win> = if let Some(name) = target.strip_prefix("app:") {
+        all.iter().filter(|w| app_matches(&w.app, &w.exe, name)).cloned().collect()
+    } else if target == "front" {
+        resolve("front").into_iter().collect()
+    } else {
+        resolve(target).into_iter().collect()
+    };
+    if candidates.is_empty() { return json!({ "ok": false, "error": no_window(target) }); }
+    if candidates.len() > 1 {
+        return json!({ "ok": false, "ambiguous": candidates.iter().map(win_info).collect::<Vec<_>>(), "error": "More than one matching window is open; choose a specific window id." });
+    }
+    let w = &candidates[0];
+    let h = hwnd(w.id);
+    let before_minimized = unsafe { IsIconic(h).as_bool() };
+    let before_maximized = unsafe { IsZoomed(h).as_bool() };
+    match action {
+        "focus" | "switch" => force_front(h),
+        "minimize" => { unsafe { let _ = ShowWindow(h, SW_MINIMIZE); } }
+        "maximize" => { unsafe { let _ = ShowWindow(h, SW_MAXIMIZE); } }
+        "restore" => { unsafe { let _ = ShowWindow(h, SW_RESTORE); } }
+        "move" | "resize" => {
+            let Some((x, y, width, height)) = requested_rect else {
+                return json!({ "ok": false, "error": "Move and resize require an explicit window rectangle." });
+            };
+            if width < 100 || height < 80 || width > 16_384 || height > 16_384 || x.abs() > 32_768 || y.abs() > 32_768 {
+                return json!({ "ok": false, "error": "The requested window rectangle is outside supported limits." });
+            }
+            if unsafe { SetWindowPos(h, None, x, y, width, height, SWP_NOACTIVATE | SWP_NOZORDER) }.is_err() {
+                return json!({ "ok": false, "error": "Windows refused the requested window position or size." });
+            }
+        }
+        "close" => {
+            if unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_err() {
+                return json!({ "ok": false, "error": "Windows refused the close request." });
+            }
+            sleep(Duration::from_millis(500));
+            if unsafe { IsWindow(Some(h)).as_bool() } {
+                return json!({ "ok": false, "pending": true, "window": win_info(w), "error": "The window is still open. It may be showing an unsaved-work or confirmation dialog; handle it in the application." });
+            }
+            return json!({ "ok": true, "action": action, "window": win_info(w), "verified": true });
+        }
+        _ => return json!({ "ok": false, "error": "Unsupported window action. Supported actions: focus, switch, minimize, maximize, restore and close." }),
+    }
+    sleep(Duration::from_millis(120));
+    let live = unsafe { IsWindow(Some(h)).as_bool() };
+    let mut rect = RECT::default();
+    if live { unsafe { let _ = GetWindowRect(h, &mut rect); } }
+    let minimized = live && unsafe { IsIconic(h).as_bool() };
+    let maximized = live && unsafe { IsZoomed(h).as_bool() };
+    let front = front_pid() == Some(w.pid);
+    let verified = match action {
+        "focus" | "switch" => front,
+        "minimize" => minimized,
+        "maximize" => maximized,
+        "restore" => live && !minimized,
+        "move" | "resize" => requested_rect.is_some_and(|(x, y, width, height)| {
+            rect.left == x && rect.top == y && (rect.right - rect.left) == width && (rect.bottom - rect.top) == height
+        }),
+        _ => false,
+    };
+    if !verified { return json!({ "ok": false, "window": win_info(w), "error": "Windows accepted the request, but the requested window state could not be verified." }); }
+    json!({ "ok": true, "action": action, "window": win_info(w), "before": { "minimized": before_minimized, "maximized": before_maximized }, "after": { "minimized": minimized, "maximized": maximized }, "verified": true })
 }
 
 /// A target to a window. "front" = the frontmost app that isn't Siva.

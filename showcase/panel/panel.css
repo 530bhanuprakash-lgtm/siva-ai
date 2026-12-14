@@ -163,6 +163,8 @@ body { font-size: var(--t-body); letter-spacing: -.025em; }
 .trading-card span { color: var(--muted); font-size: .78rem; }
 .trading-card strong { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .trading-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.trading-credential { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.trading-credential .why { min-height: 1.3em; }
 .trading-field { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: .78rem; }
 .trading-field input, .trading-field select { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface); font: inherit; }
 .trading-form > button { grid-column: 1 / -1; }
@@ -506,7 +508,9 @@ body .px::before { clip-path: none; border-radius: calc(var(--radius) - 1px); co
 .quick button svg { width: 14px; }
 .pane > .feed { display: flex; flex: 1 0 160px; flex-direction: column; gap: 8px; min-height: 0; }
 #activity { overflow-y: auto; grid-auto-rows: max-content; color: var(--accent); }
-#activity .item { border-bottom-style: solid; min-height: 38px; grid-template-columns: 18px minmax(0,1fr) auto; gap: 10px; }
+#activity .item { border-bottom-style: solid; min-height: 38px; grid-template-columns: 18px minmax(0,1fr) auto auto; gap: 10px; }
+#activity .item > .btn { min-width: 28px; min-height: 28px; padding: 0; color: var(--ink-3); }
+#activity .item > .btn:hover, #activity .item > .btn:focus-visible { color: var(--ink); }
 #activity .text { white-space: normal; overflow-wrap: anywhere; }
 #activity .bad { color: var(--danger); }
 #activity .ask { color: var(--ink-3); }

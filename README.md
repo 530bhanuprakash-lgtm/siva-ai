@@ -1,13 +1,9 @@
 <p align="center">
-  <img src="showcase/tauri/src-tauri/icons/128x128@2x.png" width="128" alt="Siva icon">
+  <img src="docs/art/siva-banner.svg" width="100%" alt="SIVA — Smart Innovative Virtual AI. Your all-in-one desktop companion.">
 </p>
 
 <p align="center">
-  <img src="docs/art/hero.gif" alt="Siva: JARVIS, a glowing globe of LED dots, ripples as it says &quot;At your service.&quot; beside a mouse cursor, while Siva, Anime Girl, Sarah and Adrian wave and hop on either side">
-</p>
-
-<p align="center">
-  <strong>SIVA: Smart Innovative Virtual AI</strong><br>A little buddy that lives on your screen and keeps you on track.
+  Maintained by <a href="https://github.com/530bhanuprakash-lgtm">Bhanu Prakash</a> · Windows · macOS · Linux (beta)
 </p>
 
 <p align="center">
@@ -17,12 +13,11 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg?style=for-the-badge" alt="AGPL-3.0 License"></a>
 </p>
 
-SIVA (Smart Innovative Virtual AI) is a little AI buddy that lives on your desktop. It stays by your cursor, talks back in its own
-voice, keeps track of what you said you'd do and nudges you when it's due.
+**SIVA** stays beside your cursor. Ask a question by voice or text, point to something on screen, or set a reminder without leaving your work.
 
-> ⭐ **If Siva keeps you on track, give it a star.** It's the main way other people find it.
+Try it on Windows: hold **Ctrl+Alt**, circle a confusing part of your screen and ask, “What does this mean?”
 
-## Why Siva
+## Why SIVA
 
 - **Talk, don't type.** Hold ⌃⌥ (Ctrl+Alt on Windows and Linux), say it, let go. On macOS and Windows, circle something with the cursor while you talk and it sees what you mean.
 - **Or type.** Tap ⌥⌘ (Ctrl+Shift on Windows and Linux) and a small text field opens beside your cursor. Type, press Enter.
@@ -32,16 +27,20 @@ voice, keeps track of what you said you'd do and nudges you when it's due.
 - **It does the clicking.** Opens apps, sites and files, and clicks or types in other apps for you (on Linux this needs the hands helper, which is Hyprland only for now).
 - **Your subscriptions.** Sign in with Claude or ChatGPT, or use an API key (Gemini, DeepSeek, Grok, Kimi Code and more).
 
-| Pick your Siva | What you get                                            |
-| ---------------- | ------------------------------------------------------- |
-| **JARVIS**       | **A glowing sphere of light that ripples as it speaks** |
-| Siva           | The original: a tiny glowing pixel creature             |
-| GlayOS           | A pixel robot head with one glowing eye                 |
-| Ultren           | A pixel chrome robot with glowing eyes                  |
-| Anime Girl       | A pixel anime girl                                      |
-| Sarah            | A pixel woman                                           |
-| Adrian           | A pixel man                                             |
-| Rita X           | A pixel secretary in cat-eye glasses                    |
+## Meet the SIVA team
+
+Choose a companion in **Appearance**. Each can help with everyday tasks, with a different focus.
+
+| Companion | Try asking for |
+| --- | --- |
+| **SIVA** | A plan for today or help solving an unfamiliar problem |
+| **JARVIS** | A code review, research summary or presentation |
+| **Neo** | An ESP32 project walkthrough or a PCB design review |
+| **Ultron** | A comparison of technical approaches and their trade-offs |
+| **Anime Girl** | A story idea, sketch concept or 3D design plan |
+| **Saras** | A step-by-step lesson or study exercise |
+| **Athar** | A physics explanation or a worked maths problem |
+| **Nyra** | A project timeline or help prioritising deadlines |
 
 <sub>Each one has its own name, voice and animations, in three sizes: Default, Small, or Cursor, a pixel pointer that rides along with your mouse.</sub>
 
@@ -132,7 +131,7 @@ Windows and Linux uses [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvid
 
    ```bash
    git clone https://github.com/530bhanuprakash-lgtm/siva-ai.git
-   cd Siva/showcase/tauri
+   cd siva-ai/showcase/tauri
    (cd sidecar && npm ci && npm test)
    ./build.sh dev        # debug build
    ./build.sh            # release bundle for this OS

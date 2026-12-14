@@ -12,6 +12,20 @@
   const reducedMQ = matchMedia('(prefers-reduced-motion: reduce)');
 
   const R = (window.Siva = { types: [], TAU, clamp, lerp, damp, rand, angDamp });
+  // A short, spatially bounded double-click detector. Kept pure so click timing can be tested without a desktop.
+  R.doubleClickDetector = (delay = 420, radius = 18) => {
+    let previous = null;
+    return (target, x, y, t) => {
+      const now = Number.isFinite(t) ? t : performance.now();
+      if (previous && previous.target === target && now - previous.t <= delay && now >= previous.t
+        && Math.hypot(x - previous.x, y - previous.y) <= radius) {
+        previous = null;
+        return true;
+      }
+      previous = { target, x, y, t: now };
+      return false;
+    };
+  };
   R.register = (def) => R.types.push(def);
   R.unit = (env) => env.unit ?? Math.min(env.w, env.h);
   // Screen edges covered by the menu bar / Dock / taskbar, in CSS px. The desktop host keeps it current.
@@ -467,6 +481,7 @@
   };
 
   const pointer = { x: -1e4, y: -1e4, active: false, last: performance.now(), vx: 0, vy: 0 };
+  const isSivaDoubleClick = R.doubleClickDetector();
   const setPointer = (x, y) => {
     const now = performance.now(), dt = Math.max(1, now - pointer.last) / 1000;
     pointer.vx = (x - pointer.x) / dt; pointer.vy = (y - pointer.y) / dt;
@@ -618,6 +633,18 @@
       const c = o.c, m = c.mover;
       m.dragging = false;
       if (Math.hypot(e.clientX - x, e.clientY - y) < 6 && performance.now() - t < 320) {
+        if (c.agent && isSivaDoubleClick(c, e.clientX, e.clientY, performance.now())) {
+          // Use the host's established pin command so resize and display changes keep the same home position.
+          const pinned = c.agent.pinned;
+          if (window.__sivaHost) window.__sivaHost(pinned
+            ? { kind: 'avatar_pin', release: true }
+            : { kind: 'avatar_pin', x: m.x, y: m.y });
+          else if (pinned) c.agent.unpin?.();
+          else c.agent.pin?.(m.x, m.y);
+          c.face?.set('happy', 1.6); c.boop?.(e.clientX, e.clientY);
+          m.mode = 'rest'; m.rest = 1.4;
+          return;
+        }
         c.face?.set('happy', 1.6); c.boop?.(e.clientX, e.clientY); m.mode = 'rest'; m.rest = 1.4;
       } else if (m.speed > 220) m.flung = true;
       else { m.mode = 'rest'; m.rest = 1; }

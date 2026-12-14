@@ -189,7 +189,8 @@ const VOICE_ONSET: f64 = 0.15;
 // background can keep the level up, but it doesn't keep adding to what was said (#64).
 const STALE_ENDS: f64 = 4.0;
 // Wake listening keeps this much sound while nobody talks, and starts what's said this far before the voice was heard.
-const WAKE_KEEP: f64 = 0.5;
+// Keep enough local audio to join a short pause between "Hey" and "Siva" without sending mic audio anywhere.
+const WAKE_KEEP: f64 = 2.5;
 const WAKE_PREROLL: f64 = 0.3;
 // Something said is read once for the phrase: at its first pause, or this long after it started (the phrase has to
 // come first, so a longer read wouldn't find it anyway).
@@ -236,6 +237,7 @@ fn words(text: &str) -> String {
 struct Voice {
     phase: Phase,
     chord: u8,
+    chord_enabled: bool,
     chord_at: f64,
     listen_at: f64,
     /// How long a hands-free take waits for words before giving up (auto-listen's setting; 8 s otherwise).
@@ -283,6 +285,7 @@ struct Voice {
     utter_at: f64,
     utter_read: bool,
     wake_reading: bool,
+    wake_prefix: Option<(String, f64)>,
     // This take was started by the phrase, which took this many words: they aren't part of what was said.
     woke: bool,
     wake_words: usize,
@@ -297,6 +300,7 @@ impl Voice {
         Voice {
             phase: Phase::Idle,
             chord: keys::mask(&["control".into(), "option".into()]).expect("default chord"),
+            chord_enabled: true,
             chord_at: 0.0,
             listen_at: 0.0,
             nothing_wait: 8.0,
@@ -337,6 +341,7 @@ impl Voice {
             utter_at: 0.0,
             utter_read: false,
             wake_reading: false,
+            wake_prefix: None,
             woke: false,
             wake_words: 0,
             cloud_stt: false,
@@ -362,6 +367,12 @@ impl Voice {
         log(&format!("talk chord: {}", names.join("+")));
     }
 
+    fn disable_chord(&mut self) {
+        self.chord_enabled = false;
+        self.blocked = true;
+        log("talk chord disabled; wake word only");
+    }
+
     fn tick(&mut self) {
         let now = self.now();
         self.tick_keys(now, keys::held());
@@ -385,7 +396,7 @@ impl Voice {
 
     fn tick_keys(&mut self, now: f64, f: keys::Held) {
         let held = f.mods & self.chord;
-        let down = held == self.chord; // once talking, a stray extra modifier doesn't count as letting go
+        let down = self.chord_enabled && held == self.chord; // once talking, a stray extra modifier doesn't count as letting go
         let extra = f.mods & !self.chord != 0 || f.altgr;
         let chord = down && !extra;
         let prev = self.prev_chord;
@@ -847,15 +858,27 @@ impl Voice {
             return;
         }
         self.wake_reading = false;
-        let scan = self.wake.scan(&text);
+        let now = self.now();
+        let pending = self.wake_prefix.take().filter(|(_, at)| now - *at <= WAKE_KEEP);
+        let mut matched_text = text.clone();
+        let mut scan = self.wake.scan(&matched_text);
+        if scan.rest.is_none() {
+            if let Some((prefix, _)) = pending {
+                let joined = wake::join_prefix(&prefix, &text);
+                matched_text = joined;
+                scan = self.wake.scan(&matched_text);
+            }
+        }
         let Some(rest) = scan.rest else {
+            if wake::is_prefix(&matched_text) {
+                self.wake_prefix = Some((matched_text.clone(), now));
+            }
             if !text.is_empty() {
-                log(&format!("wake: heard {} words, not the phrase", wake::tokens(&text).len()));
+                log(&format!("wake: heard {} words, not the phrase", wake::tokens(&matched_text).len()));
             }
             return;
         };
         log(&format!("wake: heard the phrase (distance {})", scan.distance.unwrap_or(0)));
-        let now = self.now();
         // Same mic, same buffer from where the phrase began: the rest of the sentence is already the take's start.
         let start = self.utter.take().unwrap_or(0);
         {
@@ -864,7 +887,8 @@ impl Voice {
             buf.drain(..cut);
         }
         self.woke = true;
-        self.wake_words = wake::tokens(&text).len().saturating_sub(wake::tokens(&rest).len());
+        self.wake_words = wake::tokens(&matched_text).len().saturating_sub(wake::tokens(&rest).len());
+        self.wake_prefix = None;
         self.phase = Phase::HandsFree;
         self.nothing_wait = 8.0;
         self.chord_at = now;
@@ -996,6 +1020,9 @@ fn main() {
         }
     };
     let mut voice = Voice::new(engine, arg(&args, "--test-audio").map(PathBuf::from), tx.clone());
+    if args.iter().any(|a| a == "--wake-only") {
+        voice.disable_chord();
+    }
     if args.iter().any(|a| a == "--wake") {
         voice.set_wake(true);
     }
@@ -1311,6 +1338,20 @@ mod tests {
         assert_eq!(v.phase, Phase::Armed);
         assert!(v.source.is_some(), "the mic opened again for the take");
         assert!(!v.woke);
+        let _ = std::fs::remove_file(wav);
+    }
+
+    #[test]
+    fn wake_only_mode_ignores_ctrl_alt_but_keeps_wake_word_listening() {
+        let (mut v, _jobs, wav) = voice();
+        v.disable_chord();
+        wake_cmd(&mut v, "wake", true);
+        v.tick();
+        assert_eq!(v.phase, Phase::Wake);
+        let now = v.now();
+        v.tick_keys(now, keys::Held { mods: v.chord, altgr: false });
+        assert_eq!(v.phase, Phase::Wake, "the removed talk-key activation cannot start a take");
+        assert!(v.source.is_some(), "the wake-word microphone remains open");
         let _ = std::fs::remove_file(wav);
     }
 

@@ -166,7 +166,8 @@ await assert.rejects(tool('open').execute({ target: 'NoSuchAppSivaTest' }, ctx),
 
 // A bare web address opens as a link (in the app asked for), not as an app called "example.com".
 const opened = await tool('open').execute({ target: 'example.invalid-tld-siva.test', app: 'NoSuchAppSivaTest' }, ctx).catch((e) => String(e.message));
-assert.match(opened, /no app called "NoSuchAppSivaTest"/, 'treated as a link opened in the named app');
+if (process.platform === 'win32') assert.match(opened, /requested browser “NoSuchAppSivaTest” is not registered[\s\S]*did not open the URL in another browser/, 'an unavailable explicitly requested browser is not silently substituted');
+else assert.match(opened, /no app called "NoSuchAppSivaTest"/, 'treated as a link opened in the named app');
 
 // draw: a walkthrough waits for each click, and each next step is looked up only after it (the screen has changed).
 {

@@ -42,6 +42,19 @@ assert.equal(S.loadSession(s.id).title, 'Test conversation', 'conversation title
 await S.saveActiveSession(s.id);
 assert.equal((await S.loadLatestSession()).id, s.id, 'restart resumes the explicitly active conversation');
 await assert.rejects(S.renameSession(s.id, 'api_key=sk-12345678901234567890'), /without secrets/);
+{
+  const automatic = S.newSession('fixture', 'fixture');
+  automatic.lastActiveAt = Date.now() - 4 * 864e5;
+  automatic.messages = [{ role: 'user', content: '[Mon, Dec 14, 2026, 1:40:51 PM Asia/Calcutta] Hey Siva, help me test voice output.' }];
+  await S.saveSession(automatic);
+  assert.equal(automatic.title, 'Hey Siva, help me test voice output.', 'automatic titles omit the stored timestamp prefix');
+  automatic.title = '[Mon, Dec 14, 2026, 1:40:51 PM Asia/Calcutta] Hey Siva, help me test voice output.';
+  fs.writeFileSync(path.join(dir, 'sessions', `${automatic.id}.json`), JSON.stringify(automatic));
+  assert.equal(S.listSessions().find((x) => x.id === automatic.id).title, 'Hey Siva, help me test voice output.', 'legacy timestamp titles display without the timestamp');
+  assert.equal(S.loadSession(automatic.id).title, 'Hey Siva, help me test voice output.', 'legacy auto titles migrate in memory');
+  await S.renameSession(automatic.id, 'Voice output');
+  assert.equal(S.loadSession(automatic.id).title, 'Voice output', 'manual titles are preserved');
+}
 const throwaway = S.newSession('fixture', 'fixture'); throwaway.messages = [{ role: 'user', content: 'Delete fixture' }]; await S.saveSession(throwaway);
 assert.equal(await S.deleteSession(throwaway.id), true, 'a single conversation can be deleted');
 assert.equal(S.loadSession(throwaway.id), null, 'deletion removes only its selected session');
@@ -145,7 +158,7 @@ fs.writeFileSync(path.join(dir, 'sessions', `${s.id}.folded.jsonl`), '{}\n');
 for (let i = 0; i < 70; i++) fs.writeFileSync(path.join(dir, 'sessions', `2020${String(1 + (i % 12)).padStart(2, '0')}${String(1 + i % 28).padStart(2, '0')}-000000-${String(i).padStart(6, 'a')}.json`), '{}');
 await S.pruneSessions();
 const left = fs.readdirSync(path.join(dir, 'sessions'));
-assert.equal(left.filter((n) => /^\d{8}-\d{6}-[a-z0-9]{6}\.json$/.test(n)).length, 71);
+assert.equal(left.filter((n) => /^\d{8}-\d{6}-[a-z0-9]{6}\.json$/.test(n)).length, 72);
 assert.ok(left.includes('notes.txt'), 'unrelated file untouched');
 assert.ok(left.some((n) => n.includes('.corrupt-')), 'corrupt copy untouched');
 assert.ok(left.includes(`${s.id}.json`), 'newest real session kept');

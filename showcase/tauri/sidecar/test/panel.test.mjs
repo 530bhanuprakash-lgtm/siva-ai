@@ -73,6 +73,10 @@ assert.equal(requests(), 0);
 refresh();
 $('#nav-home').click();
 assert.equal($('#question').value, 'my draft');
+assert.equal(document.querySelectorAll('#activity .btn[aria-label="Remove from Recent Activity"]').length, 30, 'each recent activity row has an independent dismiss action');
+$('#activity .btn[aria-label="Remove from Recent Activity"]').click();
+runTimer(120);
+assert.equal(document.querySelectorAll('#activity .item').length, 29, 'dismissing an activity row removes only that row');
 submit();
 submit();
 assert.equal(requests(), 1);
@@ -159,7 +163,7 @@ refresh({ loggingIn: 'anthropic', status: { state: 'busy', text: 'Downloading Cl
 assert.equal($('#now').textContent, '↓ 100%');
 assert.equal($('#head-update').textContent, 'Updating…');
 assert.equal($('#head-model svg'), modelArrow);
-assert.equal($('#title').textContent, 'Siva');
+assert.equal($('#title').textContent, 'SIVA AI');
 assert.match(panelCss, /#status-text, #model-name, #head-update span \{[^}]*white-space: nowrap/);
 assert.match(panelCss, /\.arm \{[^}]*align-items: center/);
 assert.match(panelCss, /#note \{[^}]*position: absolute/);
@@ -193,6 +197,34 @@ assert.equal($('#head-model').hidden, true);
 assert.equal($('#head-accounts').hidden, false);
 $('#head-accounts').click();
 assert.equal($('#tab-accounts').getAttribute('aria-selected'), 'true');
+
+refresh({ os: 'win', applications: {
+  entries: [{ name: 'YouTube', type: 'pwa', appId: false, shortcut: true, executable: true, source: 'shortcut' }],
+  windows: [{ id: '42', app: 'Notepad', title: 'notes.txt - Notepad' }],
+  profiles: [{ name: 'Personal', directory: 'Profile 2' }], browsers: [{ name: 'Google Chrome' }],
+  preferences: { preferredBrowser: '', chromeProfile: '', profileBehavior: 'ask', reuseExistingWindow: true, askBeforeClose: true },
+  checkedAt: Date.now(), error: null, windowsAvailable: true,
+} });
+$('#nav-applications').click();
+assert.match($('#pane-applications').textContent, /YouTube/);
+assert.match($('#pane-applications').textContent, /Notepad/);
+assert.ok($('#pane-applications [data-k="app-refresh"]'));
+assert.equal($('#pane-applications [aria-label="Preferred Chrome profile"] option[value="Profile 2"]').textContent, 'Personal');
+assert.match($('#pane-applications').textContent, /UI Automation depends on each app exposing accessible controls/);
+
+const growwState = { status: 'not_connected', statusText: 'Not connected', hasAccessToken: false, hasApiKey: false, hasApiSecret: false, hasApiCredentials: false, holdings: [] };
+refresh({ trading: { groww: growwState, data: null, reports: null, marketAnalysis: false, alerts: false, weeklyReport: false, monthlyReport: false, accuracyReport: false } });
+$('#nav-trading').click();
+assert.ok($('#pane-trading [data-k="trading:groww-save-api-key"]'));
+assert.ok($('#pane-trading [data-k="trading:groww-save-api-secret"]'));
+assert.equal($('#pane-trading [data-k="trading:groww-remove-api-key"]').disabled, true);
+const apiKeyInput = $('#pane-trading [data-k="groww-api-key"]');
+apiKeyInput.value = 'mock-groww-key';
+$('#pane-trading [data-k="trading:groww-save-api-key"]').click();
+assert.equal(apiKeyInput.value, '', 'credential input is cleared immediately after handoff to the protected store');
+refresh({ trading: { groww: { ...growwState, hasApiKey: true }, data: null, reports: null } });
+assert.equal($('#pane-trading [data-k="trading:groww-remove-api-key"]').disabled, false);
+assert.match($('#pane-trading').textContent, /Saved securely on this device/);
 
 // Exercise the real receiver without starting the desktop sidecar or opening an account.
 const handler = read('../sidekick.mjs').match(/function panelAsk\([\s\S]*?\n}/)[0];

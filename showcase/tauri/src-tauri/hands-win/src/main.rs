@@ -133,6 +133,18 @@ fn windows_main(cmd: &str, args: &[String]) -> ! {
             let Some(w) = resolve(t) else { fail(&no_window(t)) };
             out(json!({ "ok": true, "window": win_info(&w) }))
         }
+        "window" => {
+            let Some(raw) = arg(1) else { fail("usage: window '{\"target\":\"app:Notepad\",\"action\":\"minimize\"}'") };
+            let Ok(plan) = serde_json::from_str::<Value>(raw) else { fail("invalid window action") };
+            let target = plan.get("target").and_then(Value::as_str).unwrap_or("");
+            let action = plan.get("action").and_then(Value::as_str).unwrap_or("");
+            if target.is_empty() || !["focus", "switch", "minimize", "maximize", "restore", "close", "move", "resize"].contains(&action) { fail("invalid window target or action") }
+            let rect = plan.get("rect").and_then(Value::as_array).and_then(|v| {
+                if v.len() != 4 { return None; }
+                Some((i32::try_from(v[0].as_i64()?).ok()?, i32::try_from(v[1].as_i64()?).ok()?, i32::try_from(v[2].as_i64()?).ok()?, i32::try_from(v[3].as_i64()?).ok()?))
+            });
+            out(win::control_window(target, action, rect))
+        }
         "capture" => {
             let (Some(file), Some(target)) = (arg(1), arg(2)) else { fail("usage: capture <out> <target> [max] [thumb thumbMax]") };
             let max = arg(3).and_then(|m| m.parse().ok());

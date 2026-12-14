@@ -29,6 +29,7 @@ let t = 0;
 const a = createActivity({ max: 3, now: () => ++t });
 a.asked('what is on my calendar today and can you move the standup to 10am please, thanks so much buddy');
 assert.equal(a.recent[0].kind, 'ask');
+assert.equal(a.recent[0].id, 1, 'activity rows have stable in-session ids');
 assert.ok(a.recent[0].text.length <= 80 && a.recent[0].text.endsWith('…'));
 assert.equal(a.start('1', 'web_search', {}), 'Searching the web');
 assert.equal(a.doing(), 'Searching the web');
@@ -43,6 +44,9 @@ assert.equal(a.recent.length, 3);
 assert.deepEqual(a.recent.map((r) => r.text), ['Forgot it', "Couldn't finish: read b.txt", 'Searched the web']);
 assert.equal(a.start('4', 'plan_steps', {}), null);
 a.start('5', 'web_search', {}); a.stopped(); assert.equal(a.doing(), null);
+assert.equal(a.remove(a.recent[1].id), true, 'a row can be dismissed independently');
+assert.equal(a.recent.length, 2);
+assert.equal(a.remove(999), false, 'unknown rows are not reported as removed');
 // Regression: a screenshot cut off by Stop never reported back, so its tag stayed up on every later request.
 {
   const b = createActivity();

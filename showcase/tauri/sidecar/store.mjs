@@ -69,13 +69,15 @@ export function newSession(provider, model) {
 }
 
 const sessionPath = (id) => SESSION_FILE.test(`${id}.json`) ? path.join(SESSIONS, `${id}.json`) : null;
+const entryStamp = /^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+[A-Z][a-z]{2}\s+\d{1,2},\s+\d{4},\s+\d{1,2}:\d{2}:\d{2}\s+(?:AM|PM)\s+[^\]\r\n]{1,80}\]\s*/;
+const hasEntryStamp = (title) => typeof title === 'string' && entryStamp.test(title);
 const titleOf = (s) => {
   const first = s?.messages?.find((m) => m.role === 'user');
   const raw = typeof first?.content === 'string' ? first.content : Array.isArray(first?.content) ? first.content.filter((p) => p.type === 'text').map((p) => p.text).join(' ') : '';
-  const text = String(raw).replace(/\s+/g, ' ').trim();
+  const text = String(raw).replace(entryStamp, '').replace(/\s+/g, ' ').trim();
   if (!text) return 'New conversation';
   if (/\b(?:password|passcode|api.?key|secret|token|otp|one.?time code)\b|\b(?:\d[ -]?){12,19}\b/i.test(text)) return 'Private conversation';
-  return text.slice(0, 64) + (text.length > 64 ? '…' : '');
+  return text.slice(0, 52) + (text.length > 52 ? String.fromCharCode(8230) : '');
 };
 
 export async function loadLatestSession() {
@@ -95,13 +97,16 @@ export function listSessions() {
   return names.flatMap((name) => {
     const s = readJson(path.join(SESSIONS, name));
     if (s?.version !== 1 || !Array.isArray(s.messages) || s.kind === 'intro') return [];
-    return [{ id: s.id, title: typeof s.title === 'string' && s.title.trim() ? s.title : titleOf(s), startedAt: s.startedAt ?? null, lastActiveAt: s.lastActiveAt ?? s.startedAt ?? null, count: s.messages.length, archived: s.archived === true, deletedAt: Number.isFinite(s.deletedAt) ? s.deletedAt : null }];
+    return [{ id: s.id, title: typeof s.title === 'string' && s.title.trim() && !hasEntryStamp(s.title) ? s.title : titleOf(s), startedAt: s.startedAt ?? null, lastActiveAt: s.lastActiveAt ?? s.startedAt ?? null, count: s.messages.length, archived: s.archived === true, deletedAt: Number.isFinite(s.deletedAt) ? s.deletedAt : null }];
   }).sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0));
 }
 export function loadSession(id) {
   const file = sessionPath(id); if (!file) return null;
   const s = readJson(file);
-  return s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro' ? s : null;
+  if (s?.version !== 1 || !Array.isArray(s.messages) || s.kind === 'intro') return null;
+  // Migrate only a recognizable auto-generated date prefix. User-renamed titles remain untouched.
+  if (hasEntryStamp(s.title)) s.title = titleOf(s);
+  return s;
 }
 export async function archiveSession(id, archived = true) {
   const s = loadSession(id); if (!s) return false;

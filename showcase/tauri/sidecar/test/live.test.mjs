@@ -26,6 +26,9 @@ assert.equal(continuesLive({ on: false, ending: false, byVoice: true }), false, 
   const rd = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
   const side = rd('../sidekick.mjs'), rust = rd('../../src-tauri/src/voice.rs'), host = rd('../../../siva/host.js'), agent = rd('../../../siva/agent.js');
   assert.match(side, /m\.mode === 'wake'\) startLive\('wake'\)/, 'the wake word starts it');
+  assert.match(side, /wakeWord: true, wakeWordDefaultVersion: 0/, 'hands-free wake detection is the default on supported systems');
+  assert.match(side, /screenAccess: false/, 'screen assistance defaults off for new installations');
+  assert.match(side, /if \(WAKE_OK && \(Number\(config\.wakeWordDefaultVersion\) \|\| 0\) < 1\)[\s\S]{0,120}config\.wakeWord = true/, 'existing saved defaults are migrated once to hands-free activation');
   assert.match(side, /!live\.on && wantsLive\(text\)\) startLive\('asked'\)/, "so does \"let's talk\"");
   assert.match(side, /live\.on && saysGoodbye\(text\)\) live\.ending = true/, 'goodbye ends it after one last reply');
   assert.match(side, /const liveNext = continuesLive\(\{ on: live\.on, ending: live\.ending, byVoice \}\)/, 'it listens again after each spoken reply');
@@ -36,8 +39,11 @@ assert.equal(continuesLive({ on: false, ending: false, byVoice: true }), false, 
   assert.match(side, /if \(notReady\) \{ endLive\('not ready'\)/, 'a request that cannot run ends it');
   assert.match(side, /Date\.now\(\) - live\.last > LIVE_IDLE\) endLive\('idle'\)/, 'and so does a minute of nothing');
   assert.match(side, /if \(busy \|\| voiceBusy \|\| saidPending\) live\.last = Date\.now\(\)/, 'a reply still being said is not nothing going on');
-  const panel = rd('../../../panel/panel.js');
+  const panel = rd('../../../panel/panel.js'), shell = rd('../../src-tauri/src/voice.rs'), helper = rd('../../src-tauri/voice-win/src/main.rs');
   assert.match(panel, /toggle\('Live conversation', needs\(v\.wake \? 'Say the wake word/, 'the wake word is offered wherever there is one, not only on a Mac');
+  assert.match(panel, /state\.os !== 'win' && sc\.talk/, 'Windows no longer displays the Ctrl+Alt voice activation control');
+  assert.match(shell, /cmd\.arg\("--wake-only"\)/, 'the Windows helper is launched without talk-key activation');
+  assert.match(helper, /a == "--wake-only"[\s\S]{0,50}voice\.disable_chord\(\)/, 'wake-only mode disables the modifier chord in the helper');
   assert.match(rust, /"type": "voice_state", "state": msg\.get\("state"\), "mode": msg\.get\("mode"\)/, 'the bridge passes the listen mode on');
   assert.match(host, /m\.kind === 'live'/, 'the overlay hears about it');
   assert.match(host, /ghost: !!Siva\.liveSpoken/, 'spoken replies are ghosted');

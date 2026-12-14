@@ -17,7 +17,7 @@ fn final_words_reach_the_sidecar_with_their_area_and_timing_only() {
     let area = json!({ "png": "abc", "rect": [1, 2, 3, 4] });
     let msg = json!({ "type": "final", "text": "what is this", "area": area, "ms": 420, "via": "parakeet", "extra": true });
     let m = for_sidecar(&msg).unwrap();
-    assert_eq!(m, json!({ "type": "voice", "text": "what is this", "area": area, "ms": 420, "via": "parakeet" }));
+    assert_eq!(m, json!({ "type": "voice", "text": "what is this", "take": null, "audio": null, "area": area, "ms": 420, "via": "parakeet" }));
 }
 
 #[test]

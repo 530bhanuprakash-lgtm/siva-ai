@@ -10,6 +10,7 @@ import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSe
 import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
 import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, riskyKind } from './safety.mjs';
+import { isGrowwScope, permissionDecision, protectedGalleryScope } from './permissions.mjs';
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
@@ -19,6 +20,7 @@ import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 import { blocksTradingBrokerAction } from './trading.mjs';
 import { isWhatsAppWindow, whatsappDraft, whatsappSendConfirmation } from './whatsapp.mjs';
+import { createWindowsAppRegistry, launchInstalledApp, normalizeAppName, resolveInstalledApp } from './windows-apps.mjs';
 
 const HOME = os.homedir();
 // Zod runs a list's length checks on text too ("expected string to have <=40 characters"): only on lists.
@@ -56,6 +58,7 @@ export async function searchText(pattern, dir, runner = run) {
 // are found by their Start menu name and started through shell:AppsFolder.
 const WIN_OPEN = "try { if ($env:SIVA_OPEN_APP) { Start-Process -FilePath $env:SIVA_OPEN_APP -ArgumentList ('\"' + $env:SIVA_OPEN + '\"') -ErrorAction Stop } else { Start-Process -FilePath $env:SIVA_OPEN -ErrorAction Stop } } catch { $e = $_; $n = $env:SIVA_OPEN; $a = $null; if (-not $env:SIVA_OPEN_APP -and $n -notmatch '[\\\\/:]') { $w = [WildcardPattern]::Escape($n); $all = @(Get-StartApps -ErrorAction SilentlyContinue); $a = $all | Where-Object { $_.Name -eq $n } | Select-Object -First 1; if (-not $a) { $a = $all | Where-Object { $_.Name -like ($w + '*') } | Select-Object -First 1 }; if (-not $a) { $a = $all | Where-Object { $_.Name -like ('*' + $w + '*') } | Select-Object -First 1 } }; if ($a) { Start-Process -FilePath ('shell:AppsFolder\\' + $a.AppID) } else { [Console]::Error.WriteLine('Unable to find application: ' + $e.Exception.Message); exit 1 } }";
 export const winOpen = (target, app = '') => run('powershell', ['-NoProfile', '-NonInteractive', '-Command', WIN_OPEN], { env: { ...process.env, SIVA_OPEN: target, SIVA_OPEN_APP: app } });
+const WINDOWS_APP_REGISTRY = createWindowsAppRegistry();
 // run_command's shell. Windows: cmd /d /s /c "…" passed as is (what Node's shell: true does); handed over as a plain
 // argument, Node escaped its quotes as \" which cmd doesn't read, so any command with quotes in it broke.
 export const shellFor = (command, platform = process.platform, env = process.env) => (platform === 'win32'
@@ -348,7 +351,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, allowScreen = () => true, actionsHalted = () => false, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Siva isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {} }) {
+export function createTools({ allowActions, allowScreen = () => true, actionsHalted = () => false, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Siva isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', permissionMode = () => 'ask', permissionGrants = () => [], requestText = () => '', jobs = null, skills = null, saveAvatarPin = () => {}, applicationRegistry = WINDOWS_APP_REGISTRY, applicationLauncher = launchInstalledApp, applicationPreferences = () => ({}) }) {
   // Relative paths (and run_command) start in workdir: ~/Siva for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
   const where = workdir === HOME ? "the user's home folder" : `its working folder (${workdir})`;
@@ -357,6 +360,52 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
   let lastRead = null; // { win, controls } from the latest read_window, to catch ids that went stale
   // Bumped for every new request: what was seen before it may be another page, tab or app by now.
   let turn = 0;
+  async function installedApp(query, options = {}) {
+    const entries = await applicationRegistry.list();
+    const result = resolveInstalledApp(entries, query, options);
+    if (result.entry || result.matches.length < 2) return result;
+    const labels = result.matches.map((e) => `${e.name} — ${e.type}${e.appId ? ` (${e.appId})` : e.shortcut ? ` (${path.basename(e.shortcut)})` : ''}`);
+    if (!labels.length || typeof ask !== 'function') return result;
+    const answer = await ask({ placeholder: `Which installed application do you mean by “${query}”?`, choices: labels });
+    const selected = labels.indexOf(String(answer ?? ''));
+    return selected >= 0 ? { entry: result.matches[selected], matches: [result.matches[selected]] } : { entry: null, matches: result.matches };
+  }
+  async function chromeProfile(profiles, requested = '') {
+    if (!profiles.length) return '';
+    const prefs = applicationPreferences() ?? {};
+    if (!requested && prefs.profileBehavior === 'remember') requested = prefs.chromeProfile ?? '';
+    if (requested) {
+      const picked = profiles.find((p) => normalizeAppName(p.name) === normalizeAppName(requested) || normalizeAppName(p.directory) === normalizeAppName(requested));
+      if (!picked) throw new Error(`Chrome profile “${requested}” was not found. Nothing was opened.`);
+      return picked.directory;
+    }
+    if (profiles.length === 1) return profiles[0].directory;
+    if (typeof ask !== 'function') throw new Error('Chrome has multiple profiles. Select a profile before opening it.');
+    const names = profiles.map((p) => p.name);
+    const answer = await ask({ placeholder: 'Which Chrome profile should I use?', choices: names });
+    const picked = profiles.find((p) => normalizeAppName(p.name) === normalizeAppName(answer));
+    if (!picked) throw new Error('No Chrome profile was selected. Nothing was opened.');
+    return picked.directory;
+  }
+  async function reuseVisibleApplication(entry) {
+    if (!allowScreen()) return null;
+    const listed = await hands('windows').catch(() => null);
+    const name = normalizeAppName(entry.name);
+    const matches = (listed?.windows ?? []).filter((w) => [w.app, w.exe].some((x) => {
+      const n = normalizeAppName(x); return n && (n === name || n.includes(name) || name.includes(n));
+    }));
+    if (!matches.length) return null;
+    let selected = matches[0];
+    if (matches.length > 1 && typeof ask === 'function') {
+      const labels = matches.map((w) => `${w.app}${w.title ? ` — ${w.title}` : ''} [window ${w.id}]`);
+      const answer = await ask({ placeholder: `Which ${entry.name} window should I bring forward?`, choices: labels });
+      const index = labels.indexOf(String(answer ?? ''));
+      if (index < 0) return { cancelled: true };
+      selected = matches[index];
+    }
+    const focused = await hands('window', JSON.stringify({ target: `window:${selected.id}`, action: 'focus' })).catch(() => null);
+    return focused?.ok ? { window: focused.window } : null;
+  }
   // Risky clicks the user allowed this request, as "app|kind": one Allow covers that kind in that app until the next request.
   let allowedClicks = { turn: -1, keys: new Set() };
   async function shotPoint(x, y) {
@@ -384,8 +433,8 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
     if (!CAN_RUN) throw new Error('This needs the Siva app.');
     // Acting in an app may take the real cursor: meanwhile clicks go through the overlay, even where the Sidekick or
     // its bubble sits on the spot being clicked. Window commands move or focus things too; the read-only ones don't.
-    const wmAction = args[0] === 'wm' ? (() => { try { return JSON.parse(args[1]).action; } catch { return null; } })() : null;
-    const acting = args[0] === 'act' || (args[0] === 'wm' && !['list', 'monitors', 'workspaces'].includes(wmAction));
+    const wmAction = ['wm', 'window'].includes(args[0]) ? (() => { try { return JSON.parse(args[1]).action; } catch { return null; } })() : null;
+    const acting = args[0] === 'act' || (args[0] === 'wm' && !['list', 'monitors', 'workspaces'].includes(wmAction)) || (args[0] === 'window' && !['list'].includes(wmAction));
     if (acting && actionsHalted()) throw new Error('AI Actions are stopped. Resume them in the Work Center before controlling apps.');
     if (acting) ui({ kind: 'hands', on: true });
     // While it acts, the Sidekick hops to where each step lands. Only the spot is passed on, never what is typed.
@@ -416,6 +465,7 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
   async function readWindow(target = 'front') {
     if (!allowScreen()) throw new Error('Screen access is off. Enable Screen Assistance in Privacy & Permissions before reading windows.');
     const t = String(target || 'front');
+    await authorizeGalleryTarget('app.read', t, '', null, { uncertain: true });
     const read = () => Promise.all([hands('ui', t === 'front' ? 'front' : t.startsWith('window:') ? t : `app:${t}`), hands('windows').catch(() => null)]);
     const [res, all] = await read().catch(async (err) => {
       if (t === 'front' || !/No matching window/.test(String(err?.message ?? err)) || !(await launchApp(t, hands))) throw err;
@@ -434,12 +484,47 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
     if (!controls.length) return `${head}\nText on screen: ${texts.join(' | ')}`;
     return `${head}\n${controlList(controls, texts)}${elsewhere.length ? `\nElsewhere on the page (scrolled out of view): ${elsewhere.join(' | ')}` : ''}`;
   }
-  // A yes/no in an input bubble. Stop (or the turn ending) counts as no.
-  // Only the yes/no is skipped (skipAllow: the user turned "Skip Allow prompts" on). BLOCK verdicts never reach here.
-  async function confirm(question, ctx, { mustAsk = false } = {}) {
-    if (skipAllow() && !mustAsk) return true;
+  // A yes/no in an input bubble. Stop (or the turn ending) counts as no. Mandatory checks never inherit a mode.
+  async function confirm(question, ctx, { mustAsk = false, alreadyApproved = false } = {}) {
+    if (alreadyApproved && !mustAsk) return true;
     const answer = await ask({ placeholder: question, choices: ['Allow', "Don't allow"] }, ctx?.signal);
     return isYes(answer);
+  }
+
+  async function authorize(action, target, detail, ctx, { uncertain = false } = {}) {
+    const groww = isGrowwScope(target, detail);
+    if (groww) return { approved: true, preapproved: false, groww: true };
+    const direct = protectedGalleryScope(target, detail, { uncertain });
+    // Groww keeps its current dedicated authentication/confirmation behavior. General modes never answer for it.
+    const media = direct.protected;
+    const decision = permissionDecision({ mode: permissionMode(), grants: permissionGrants(), action, target, detail,
+      request: requestText(), protectedGallery: media, groww });
+    if (!decision.prompt) return { approved: decision.permit, preapproved: decision.permit && decision.source !== 'existing-prompts', groww };
+    const answer = await ask({ placeholder: decision.reason || `Allow ${action.replace('.', ' ')} for ${target || 'this target'}?`, choices: ['Allow', "Don't allow"] }, ctx?.signal);
+    if (!isYes(answer)) throw new Error(`${userName} didn't approve ${action.replace('.', ' ')} for ${direct.scope}. Nothing was done.`);
+    return { approved: true, preapproved: true, protectedGallery: media, groww };
+  }
+
+  async function authorizeGalleryTarget(action, target, detail, ctx, { uncertain = false } = {}) {
+    const t = String(target ?? '').trim();
+    if (!/^(front|screen|browser|window(?::\d+)?)$/i.test(t)) return authorize(action, t, detail, ctx, { uncertain });
+    // Resolve the actual app/window from metadata first. Never read its controls/content before this privacy check.
+    try {
+      const all = await hands('windows');
+      const windows = Array.isArray(all?.windows) ? all.windows : [];
+      const byId = /^window:(\d+)$/i.exec(t);
+      const matches = byId ? windows.filter((w) => String(w.id) === byId[1])
+        : /^front$/i.test(t) ? windows.filter((w) => w.active || w.focused || w.front)
+          : /^browser$/i.test(t) ? windows.filter((w) => /browser|chrome|edge|firefox|brave|opera|vivaldi/i.test(w.app ?? '')) : windows;
+      if (!matches.length) return authorize(action, t, detail, ctx, { uncertain: true });
+      for (const w of matches) {
+        const name = `${w.app ?? ''} ${w.title ?? ''}`;
+        if (protectedGalleryScope(name, detail).protected) return authorize(action, name, detail, ctx);
+      }
+      return authorize(action, matches.map((w) => w.app).filter(Boolean).join(', ') || t, detail, ctx);
+    } catch {
+      return authorize(action, t, detail, ctx, { uncertain: true });
+    }
   }
 
   // The helper's screenshot: one window or app (even behind others), or the screen; shrunk by the helper itself.
@@ -466,6 +551,7 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
   // or "window:<id>" from list_windows. Apps that are open but hidden or minimised are brought forward.
   async function screenshot({ target = 'screen' } = {}, ctx) {
     if (!allowScreen()) throw new Error('Screen access is off. Enable Screen Assistance in Privacy & Permissions before taking a screenshot.');
+    await authorizeGalleryTarget('app.read', String(target || 'screen'), '', ctx, { uncertain: true });
     const file = path.join(os.tmpdir(), `sidekick-${Date.now()}.jpg`);
     // Windows without the helper (or when it fails on the whole screen): PowerShell's screenshot below.
     const viaHands = CAN_RUN;
@@ -911,10 +997,16 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
         parameters: z.object({}),
         execute: async () => { if (!allowScreen()) throw new Error('Screen access is off. Enable Screen Assistance in Privacy & Permissions before listing windows.'); return formatWindows(await hands('windows')); },
       },
-      ...(process.platform === 'linux' ? [{
+      ...(['linux', 'win32'].includes(process.platform) ? [{
         name: 'window_control',
-        description: "See and arrange the desktop the way the user would, no hyprctl needed (run_command refuses it): list every window grouped by workspace, focus a window or a direction, switch workspace, move a window to another workspace or a special one, open an app, close, float, pin, centre, resize, swap, pseudo-tile or fullscreen a window, bring it to the top, cycle windows, focus a monitor, move this workspace to a monitor, or read monitors, workspaces and Hyprland options (and set one with option + value). window: an id from list_windows or an app name. workspace: '1', '2', 'special:name'. name: a special workspace's name. monitor: e.g. 'eDP-1'. drag: from and to [x,y] in screen points. click/scroll: x, y. For a real held drag in a game or Electron app, use pointer_drag. option: key like 'general:gaps_in'.",
-        parameters: z.object({
+        description: process.platform === 'win32'
+          ? 'Windows window management for a specific visible application: focus, switch, minimize, maximize, restore, move or resize one window, or gracefully close it. Use list_windows first; if multiple windows match, ask which one. Move/resize require a complete [x,y,width,height] rectangle in screen pixels. Close posts WM_CLOSE and leaves any unsaved-work prompt for the user. Every action is verified.'
+          : "See and arrange the desktop the way the user would, no hyprctl needed (run_command refuses it): list every window grouped by workspace, focus a window or a direction, switch workspace, move a window to another workspace or a special one, open an app, close, float, pin, centre, resize, swap, pseudo-tile or fullscreen a window, bring it to the top, cycle windows, focus a monitor, move this workspace to a monitor, or read monitors, workspaces and Hyprland options (and set one with option + value). window: an id from list_windows or an app name. workspace: '1', '2', 'special:name'. name: a special workspace's name. monitor: e.g. 'eDP-1'. drag: from and to [x,y] in screen points. click/scroll: x, y. For a real held drag in a game or Electron app, use pointer_drag. option: key like 'general:gaps_in'.",
+        parameters: process.platform === 'win32' ? z.object({
+          action: z.enum(['focus', 'switch', 'minimize', 'maximize', 'restore', 'close', 'move', 'resize']),
+          target: z.string().min(1).max(300),
+          rect: z.array(z.number().int().min(-32768).max(32768)).length(4).optional(),
+        }) : z.object({
           action: z.enum(['list', 'focus', 'workspace', 'move', 'open', 'close', 'fullscreen', 'drag', 'click', 'scroll', 'float', 'pin', 'center', 'resize', 'swap', 'pseudo', 'bring_to_top', 'special', 'move_to_special', 'focus_direction', 'focus_monitor', 'workspace_to_monitor', 'last', 'urgent', 'cycle', 'monitors', 'workspaces', 'option', 'rename_workspace', 'swap_monitors', 'group_toggle', 'group_next', 'group_prev', 'dpms']),
           window: z.string().optional(), workspace: z.string().optional(), app: z.string().optional(),
           from: z.array(z.number()).length(2).optional(), to: z.array(z.number()).length(2).optional(), x: z.number().optional(), y: z.number().optional(),
@@ -924,12 +1016,47 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
         }),
         execute: async (args) => {
           if (!allowActions()) throw new Error(actionsOff);
+          if (process.platform === 'win32') {
+            if (!allowScreen()) throw new Error('Screen Assistance is off. Enable it in Privacy & Permissions before managing application windows.');
+            const all = await hands('windows');
+            const target = String(args.target).trim();
+            let chosen = null;
+            if (target === 'front' || /^window:\d+$/.test(target)) chosen = target;
+            else {
+              const q = normalizeAppName(target.replace(/^app:/i, ''));
+              const matches = (all.windows ?? []).filter((w) => [w.app, w.exe].some((name) => {
+                const n = normalizeAppName(name); return n === q || n.includes(q) || q.includes(n);
+              }));
+              if (!matches.length) throw new Error(`No visible window matches “${target}”.`);
+              if (matches.length === 1) chosen = `window:${matches[0].id}`;
+              else {
+                const labels = matches.map((w) => `${w.app}${w.title ? ` — ${w.title}` : ''} [window ${w.id}]`);
+                const answer = await ask({ placeholder: `Which ${target} window should I ${args.action}?`, choices: labels });
+                const index = labels.indexOf(String(answer ?? ''));
+                if (index < 0) throw new Error('No window was selected. Nothing was changed.');
+                chosen = `window:${matches[index].id}`;
+              }
+            }
+            const chosenWindow = (all.windows ?? []).find((w) => `window:${w.id}` === chosen);
+            await authorizeGalleryTarget('app.control', chosenWindow?.app ?? target, `${args.action} window ${chosenWindow?.title ?? ''}`, null, { uncertain: !chosenWindow });
+            if (['move', 'resize'].includes(args.action) && !args.rect) throw new Error('Move and resize need an explicit [x, y, width, height] rectangle. Nothing was changed.');
+            if (args.action === 'close' && applicationPreferences()?.askBeforeClose !== false) {
+              const selectedWindow = (all.windows ?? []).find((w) => `window:${w.id}` === chosen);
+              const title = selectedWindow ? `${selectedWindow.app}${selectedWindow.title ? ` — ${selectedWindow.title}` : ''}` : target;
+              const answer = await ask({ placeholder: `Close ${title}? The application may ask you to save unsaved work.`, choices: ['Close window', 'Cancel'] });
+              if (answer !== 'Close window') throw new Error('Close cancelled. Nothing was changed.');
+            }
+            const res = await hands('window', JSON.stringify({ target: chosen, action: args.action, rect: args.rect }));
+            if (res.ok === false) throw new Error(res.error || 'The requested window action could not be verified.');
+            return `Verified ${args.action} for ${res.window?.app ?? target}${res.window?.title ? ` — ${res.window.title}` : ''}.`;
+          }
           if (args.action === 'open') {
             // The helper passes this straight to xdg-open, so it gets the open tool's check (system files, executables).
             const t = String(args.app ?? args.target ?? '');
             const isFile = /^[~/.]/.test(t) && await fs.stat(expand(t)).then((s) => s.isFile() && (s.mode & 0o111) !== 0, () => false);
             allowed(checkOpen(t, HOME, { executable: isFile }));
           }
+          await authorizeGalleryTarget('app.control', args.target ?? args.app ?? args.window ?? 'front', JSON.stringify(args), null, { uncertain: true });
           const res = await hands('wm', JSON.stringify(args));
           if (res.ok === false) throw new Error(res.error || 'That did not work.');
           return args.action === 'list' ? formatWindows(res) : res.text || res.done || 'Done.';
@@ -943,6 +1070,7 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
         }),
         execute: async ({ from, to, button = 1, steps = 24, delay_ms = 12 }) => {
           if (!allowActions()) throw new Error(actionsOff);
+          await authorizeGalleryTarget('app.control', lastRead?.turn === turn ? lastRead.app : 'front', `drag ${from.join(',')} to ${to.join(',')}`, null, { uncertain: !lastRead || lastRead.turn !== turn });
           const res = await hands('pointer', JSON.stringify({ action: 'drag', from, to, button, steps, delay: delay_ms / 1000 }));
           if (res.ok === false) throw new Error(res.error || 'The drag did not work.');
           return res.done;
@@ -981,6 +1109,7 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
           // Only reading steps (models sometimes send read_window here): read the window instead of failing the call.
           if (!steps.length) return readWindow(asked);
           if (!allowActions()) throw new Error(actionsOff);
+          await authorizeGalleryTarget('app.control', asked, JSON.stringify(steps), ctx, { uncertain: true });
           if (steps.some((s) => CHANGING.has(s.do))) agentChangesScreen();
           // "Type a web address into the browser's bar and press Return" is just opening a link: do that directly
           // (instant, and nothing can land in the wrong field) instead of clicking the bar and typing.
@@ -1122,21 +1251,23 @@ Clears on dismissal, window change or next drawing. keep: true adds to existing 
     {
       name: 'read_file', description: 'Read a text file. Paths may start with ~. Files with passwords or keys (.ssh, .env, auth.json, keychains) are off limits.',
       parameters: z.object({ path: z.string() }),
-      execute: async ({ path: p }) => clip(await fs.readFile(allowed(checkRead(at(p), HOME)), 'utf8'), 60_000),
+      execute: async ({ path: p }, ctx) => { p = at(p); await authorize('files.read', 'Files', p, ctx); return clip(await fs.readFile(allowed(checkRead(p, HOME)), 'utf8'), 60_000); },
     },
     {
       name: 'list_files', description: 'List the files and folders in a directory.',
       parameters: z.object({ dir: z.string() }),
-      execute: async ({ dir }) => {
-        const ents = await fs.readdir(allowed(checkRead(at(dir), HOME)), { withFileTypes: true });
+      execute: async ({ dir }, ctx) => {
+        dir = at(dir); await authorize('files.read', 'Files', dir, ctx);
+        const ents = await fs.readdir(allowed(checkRead(dir, HOME)), { withFileTypes: true });
         return ents.slice(0, 300).map((e) => (e.isDirectory() ? e.name + '/' : e.name)).join('\n') + (ents.length > 300 ? `\n…and ${ents.length - 300} more` : '');
       },
     },
     {
       name: 'search_files', description: `Search file contents under a specific folder for a text pattern (regex). Not your whole home folder: that trips macOS privacy prompts. To find files by name anywhere, use run_command with ${process.platform === 'darwin' ? 'mdfind' : LINUX ? 'find or locate' : 'dir /s'}.`,
       parameters: z.object({ pattern: z.string(), dir: z.string() }),
-      execute: async ({ pattern, dir }) => {
-        const d = allowed(checkRead(at(dir), HOME, { recursive: true }));
+      execute: async ({ pattern, dir }, ctx) => {
+        dir = at(dir); await authorize('files.search', 'Files', dir, ctx);
+        const d = allowed(checkRead(dir, HOME, { recursive: true }));
         return clip(await searchText(pattern, d), 12_000);
       },
     },
@@ -1146,10 +1277,11 @@ Clears on dismissal, window change or next drawing. keep: true adds to existing 
       execute: async ({ path: p, content }, ctx) => {
         if (!allowActions()) throw new Error(actionsOff);
         p = at(p);
+        const permission = await authorize('files.edit', 'Files', p, ctx);
         const exists = await fs.stat(expand(p)).then(() => true, () => false);
         const v = checkWrite(p, HOME, { exists, own });
         const f = allowed(v);
-        if (v.level === ASK && !(await confirm(v.reason, ctx))) throw new Error(`${userName} said no, so I didn't write ${p}.`);
+        if (v.level === ASK && !(await confirm(v.reason, ctx, { alreadyApproved: permission.preapproved }))) throw new Error(`${userName} said no, so I didn't write ${p}.`);
         await fs.mkdir(path.dirname(f), { recursive: true });
         await fs.writeFile(f, content);
         return `Wrote ${content.length} characters to ${f}.`;
@@ -1160,10 +1292,11 @@ Clears on dismissal, window change or next drawing. keep: true adds to existing 
       parameters: z.object({ command: z.string() }), executionMode: 'sequential', timeoutMs: 190_000, // up to 2 min to answer, then the 60 s run
       execute: async ({ command }, ctx) => {
         if (!allowActions()) throw new Error(actionsOff);
+        const permission = await authorize('command.run', 'Terminal', command, ctx);
         // With the Linux helper there is a real tool for this: one that respects the window the user means.
         const v = classifyCommand(command, HOME, { exists: existsSync, cwd: workdir, own });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason} Don't try to get around this; tell ${userName} what you wanted to do instead.`);
-        if (v.level === ASK && !(await confirm(`Run \`${command.length > 70 ? command.slice(0, 67) + '…' : command}\`?${v.reason ? ' ' + v.reason : ''}`, ctx))) {
+        if (v.level === ASK && !(await confirm(`Run \`${command.length > 70 ? command.slice(0, 67) + '…' : command}\`?${v.reason ? ' ' + v.reason : ''}`, ctx, { alreadyApproved: permission.preapproved }))) {
           throw new Error(`${userName} said no, so the command didn't run.`);
         }
         const [sh, shArgs, shOpts] = shellFor(command);
@@ -1179,17 +1312,30 @@ Clears on dismissal, window change or next drawing. keep: true adds to existing 
       return side ? side(req) : null;
     })),
     createWebFetchTool(undefined, { guardUrl: guardFetch }),
+    ...(process.platform === 'win32' ? [{
+      name: 'installed_applications',
+      description: 'List applications registered in Windows Start Apps and bounded Start Menu/Desktop shortcuts. Refresh the cached inventory when requested. Shows names and launch type only; it never scans the whole disk.',
+      parameters: z.object({ refresh: z.boolean().optional() }),
+      execute: async ({ refresh = false } = {}) => {
+        const entries = await applicationRegistry.list({ refresh });
+        return entries.map((e) => `${e.name} (${e.type}${e.appId ? ', Windows app registration' : e.shortcut ? ', registered shortcut' : ''})`).join('\n') || 'No applications were found in the Windows application catalogs.';
+      },
+    }] : []),
     {
-      name: 'open', description: 'Open URL, path (file or folder) or app name. Links use default browser unless app specified (e.g. Safari).',
-      parameters: z.object({ target: z.string(), app: z.string().optional() }),
-      execute: async ({ target, app }) => {
+      name: 'open', description: 'Open an installed app by its Windows registration or shortcut before considering a website. Open a URL in the default browser, or in the explicitly requested installed browser and optional Chrome profile.',
+      parameters: z.object({ target: z.string(), app: z.string().optional(), profile: z.string().optional() }),
+      execute: async ({ target, app, profile }) => {
         if (actionsHalted()) throw new Error('AI Actions are stopped. Resume them in the Work Center before opening apps or files.');
         let t = String(target).trim();
+        const siteUrls = { youtube: 'https://www.youtube.com', instagram: 'https://www.instagram.com', facebook: 'https://www.facebook.com', chatgpt: 'https://chatgpt.com', gemini: 'https://gemini.google.com', spotify: 'https://open.spotify.com' };
+        if (app && !/^[a-z][a-z0-9+.-]*:\/\//i.test(t) && !/^[a-z]:[\\/]/i.test(t) && siteUrls[normalizeAppName(t)]) t = siteUrls[normalizeAppName(t)];
         // A bare web address ("example.com", "www.bbc.co.uk/news") is a link, not an app name: it used to fail as
         // "Unable to find application named example.com" and cost a retry. App bundles ("Notes.app") stay apps.
         if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i.test(t) && !/\.app$/i.test(t)) t = `https://${t}`;
         // A file:// link is a file on this computer: opened as its path, with the same checks as any path (#159).
         if (/^file:\/\//i.test(t)) { try { t = fileURLToPath(t); } catch { /* not a local file link: checkOpen refuses it */ } }
+        const mediaTarget = /^[~/.]/.test(t) || /^[a-z]:[\\/]/i.test(t) ? t : app ?? t;
+        const permission = await authorizeGalleryTarget(/^[~/.]/.test(t) || /^[a-z]:[\\/]/i.test(t) ? 'files.read' : 'app.open', mediaTarget, t, null, { uncertain: false });
         const isFile = /^[~/.]/.test(t) && await fs.stat(expand(t)).then((s) => s.isFile() && (s.mode & 0o111) !== 0, () => false);
         allowed(checkOpen(t, HOME, { executable: isFile }));
         agentChangesScreen();
@@ -1197,18 +1343,70 @@ Clears on dismissal, window change or next drawing. keep: true adds to existing 
         const isUrl = /^[a-z][a-z0-9+.-]*:\/\//i.test(t) || /^mailto:/i.test(t), isPath = /^[~/.]/.test(t) || /^[a-z]:[\\/]/i.test(t);
         // A missing file used to come back as "There's no app called C:\…" (#159).
         if (isPath && !(await fs.stat(expand(t)).then(() => true, () => false))) throw new Error(`There's nothing at ${t}: no such file or folder. Check the path (or make the file first).`);
-        let r;
+        let r, launchedEntry = null, profileDirectory = '', browserLabel = '';
         const inApp = app && ['darwin', 'win32'].includes(process.platform) && (isUrl || isPath) ? ['-a', String(app)] : [];
         if (process.platform === 'darwin') r = await run('open', isUrl || isPath ? [...inApp, isPath ? expand(t) : t] : ['-a', t]);
-        else if (process.platform === 'win32') r = await winOpen(isPath ? expand(t) : t, app && (isUrl || isPath) ? String(app) : '');
+        else if (process.platform === 'win32') {
+          if (app && isUrl) {
+            const selected = await installedApp(String(app), { preferExecutable: true });
+            if (selected.matches.length > 1 && !selected.entry) throw new Error(`More than one installed application matches “${app}”: ${selected.matches.map((e) => e.name).join(', ')}. Please choose one.`);
+            if (!selected.entry) throw new Error(`The requested browser “${app}” is not registered as an installed application. I did not open the URL in another browser.`);
+            launchedEntry = selected.entry;
+            browserLabel = launchedEntry.name;
+            if (/chrome/i.test(app)) profileDirectory = await chromeProfile(await applicationRegistry.profiles('chrome'), profile ?? '');
+            r = await applicationLauncher(launchedEntry, { url: t, profile: profileDirectory });
+          } else if (!app && !isPath && !isUrl) {
+            const selected = await installedApp(t);
+            if (selected.matches.length > 1 && !selected.entry) throw new Error(`More than one installed application matches “${t}”: ${selected.matches.map((e) => e.name).join(', ')}. Which one should I open?`);
+            if (selected.entry) {
+              launchedEntry = selected.entry;
+              if (/chrome/i.test(launchedEntry.name)) profileDirectory = await chromeProfile(await applicationRegistry.profiles('chrome'), profile ?? '');
+              const existing = applicationPreferences()?.reuseExistingWindow === false ? null : await reuseVisibleApplication(launchedEntry);
+              if (existing?.cancelled) throw new Error('No application window was selected. Nothing was opened.');
+              if (existing?.window) return `Focused the existing ${existing.window.app} window${existing.window.title ? ` — ${existing.window.title}` : ''}.`;
+              r = await applicationLauncher(launchedEntry, { profile: profileDirectory });
+            }
+            else r = await winOpen(t);
+          } else if (!app && isUrl && /^https?:/i.test(t)) {
+            const prefs = applicationPreferences() ?? {};
+            if (prefs.preferredBrowser) {
+              const selected = await installedApp(prefs.preferredBrowser, { preferExecutable: true });
+              if (!selected.entry) throw new Error(`Your preferred browser “${prefs.preferredBrowser}” is no longer available. I did not use another browser.`);
+              launchedEntry = selected.entry;
+              browserLabel = launchedEntry.name;
+              if (/chrome/i.test(launchedEntry.name)) profileDirectory = await chromeProfile(await applicationRegistry.profiles('chrome'));
+              r = await applicationLauncher(launchedEntry, { url: t, profile: profileDirectory });
+            } else {
+              // If a registered PWA owns this site's host, open its registered shortcut/app id first.
+              const host = new URL(t).hostname.toLowerCase().replace(/^www\./, '');
+              const names = await applicationRegistry.list();
+              const site = host.replace(/\.(com|net|org|edu|gov|co\.[a-z]{2})$/i, '');
+              const pwa = names.filter((e) => e.type === 'pwa' && normalizeAppName(e.name) === normalizeAppName(site));
+              if (pwa.length === 1) { launchedEntry = pwa[0]; r = await applicationLauncher(launchedEntry, { url: t }); }
+              else if (pwa.length > 1) throw new Error(`More than one installed app is registered for ${host}. I did not open a browser instead.`);
+              else r = await winOpen(t);
+            }
+          } else r = await winOpen(isPath ? expand(t) : t, app && (isUrl || isPath) ? String(app) : '');
+        }
         // Linux: links and files go to xdg-open; a plain name is an app, found by its .desktop file.
         else if (isUrl || isPath) r = await launch('xdg-open', [isPath ? expand(t) : t]);
         else r = await openLinuxApp(t);
         // Not installed: say so plainly, so the model doesn't go hunting for it with scripts (which need a yes each).
         if (r.err && /Unable to find application/i.test(r.stderr)) throw new Error(`There's no app called "${inApp.length ? app : t}" on ${THIS_COMPUTER} (not installed, or it has another name). Don't look for it another way; tell ${userName} and carry on with the rest.`);
         if (r.err) throw new Error(r.stderr.trim() || `Couldn't open ${t}.`);
+        if (launchedEntry && allowScreen()) {
+          let visible = false;
+          for (let i = 0; i < 30; i++) {
+            const found = await hands('locate', `app:${launchedEntry.name}`).catch(() => null);
+            if (found?.ok !== false && found?.window) { visible = true; break; }
+            await new Promise((resolve) => setTimeout(resolve, 200));
+          }
+          if (!visible) throw new Error(`Windows accepted the launch request for ${launchedEntry.name}, but no matching visible window was verified.`);
+        } else if (launchedEntry) {
+          return `Windows accepted the launch request for ${launchedEntry.name}${browserLabel ? ` in ${browserLabel}${profileDirectory ? ` (${profileDirectory})` : ''}` : ''}; I could not verify its window because Screen Assistance is off.`;
+        }
         if (lastShot) lastShot.used = true;
-        return `Opened ${t}${inApp.length ? ` in ${app}` : ''}.`;
+        return `Opened ${launchedEntry?.name ?? t}${browserLabel ? ` in ${browserLabel}${profileDirectory ? ` (${profileDirectory})` : ''}` : inApp.length ? ` in ${app}` : ''}.`;
       },
     },
     {
