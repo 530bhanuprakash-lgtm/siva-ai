@@ -6,6 +6,7 @@
   const invoke = window.__TAURI__?.core?.invoke;
   if (!invoke) return;
   const send = (msg) => invoke('sidecar_send', { msg }).catch(() => {});
+  Siva.voiceOut?.setErrorHandler?.((message) => send({ type: 'voice_playback_error', message }));
   const typing = (on) => invoke('set_typing', { on }).catch(() => {});
   // Drawings (ink.js) talk to the sidecar (started, waits done, buttons, closed cards) and arm the shell's click watch.
   if (Siva.ink) { Siva.ink.send = send; Siva.ink.invoke = (cmd, args) => invoke(cmd, args).catch(() => {}); }

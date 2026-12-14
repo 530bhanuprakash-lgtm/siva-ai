@@ -533,7 +533,7 @@ enum WakeWord {
     private(set) static var names = defaultNames
     /// The chosen name as a word for the recogniser's hints ("Jarvis"); nil for Siva.
     private(set) static var custom: String?
-    static var hints: [String] { ["Siva", "Siva", "JARVIS"] + (custom.map { [$0] } ?? []) }
+    static var hints: [String] { ["Siva", "Shiva", "Jarvis", "Wake up Siva", "Wake up Shiva", "Wake up Jarvis"] + (custom.map { [$0] } ?? []) }
 
     /// Sets the name after the greeting; nil, "" or Siva goes back to Siva. Letters only, 4 to 20 of them;
     /// anything else is refused (returns false) and the name stays as it was.
@@ -548,7 +548,7 @@ enum WakeWord {
 
     /// Whether a heard word (within the allowed edits) is shaped like the name. Siva keeps its own tuned rule.
     static func plausible(_ heard: String) -> Bool {
-        guard custom != nil, let n = names.first else { return heard.hasPrefix("r") && heard.contains("m") && heard.count >= 5 }
+        guard custom != nil, let n = names.first else { return heard == "sivas" || heard == "romis" || (heard.hasPrefix("r") && heard.contains("m") && heard.count >= 6) }
         return heard.first == n.first && heard.count >= n.count - 1
     }
 
@@ -576,6 +576,27 @@ enum WakeWord {
     /// but it looks like a try, why it missed (for the log: never the words themselves).
     static func scan(_ text: String) -> (rest: String?, distance: Int?, miss: String?) {
         let words = tokens(text)
+        // Fixed Siva aliases work alongside (and do not replace) the user's optional custom wake name.
+        for (i, w) in words.enumerated() {
+            let before = text[(i == 0 ? text.startIndex : words[i - 1].range.upperBound) ..< w.range.lowerBound]
+            guard i <= 2 || before.contains(where: { ".?!".contains($0) }) else { continue }
+            let nameAt: Int
+            if greetings.contains(w.word) { nameAt = i + 1 }
+            else if w.word == "wake", i + 1 < words.count, words[i + 1].word == "up" { nameAt = i + 2 }
+            else { continue }
+            guard nameAt < words.count else { continue }
+            let separated: Bool
+            if greetings.contains(w.word) {
+                separated = text[w.range.upperBound ..< words[nameAt].range.lowerBound].allSatisfy { $0 == " " || $0 == "," }
+            } else {
+                separated = text[w.range.upperBound ..< words[i + 1].range.lowerBound].allSatisfy(\.isWhitespace)
+                    && text[words[i + 1].range.upperBound ..< words[nameAt].range.lowerBound].allSatisfy(\.isWhitespace)
+            }
+            guard separated, ["siva", "shiva", "jarvis"].contains(words[nameAt].word) else { continue }
+            let end = words[nameAt].range.upperBound
+            let rest = text[end...].drop(while: { !$0.isLetter && !$0.isNumber })
+            return (String(rest).trimmingCharacters(in: .whitespacesAndNewlines), 0, nil)
+        }
         var closest: Int?, late = false
         for (i, w) in words.enumerated() where greetings.contains(w.word) && i + 1 < words.count {
             let before = text[(i == 0 ? text.startIndex : words[i - 1].range.upperBound) ..< w.range.lowerBound]
@@ -583,11 +604,15 @@ enum WakeWord {
             let atStart = i <= 2 || before.contains(where: { ".?!".contains($0) })
             // Only spaces or a comma between greeting and name ("Hey, Siva").
             guard text[w.range.upperBound ..< words[i + 1].range.lowerBound].allSatisfy({ $0 == " " || $0 == "," }) else { continue }
-            var candidates = [(words[i + 1].word, words[i + 1].range.upperBound, allowedEdits)]
+            let firstDistance = distance(words[i + 1].word)
+            var candidates = [(words[i + 1].word, words[i + 1].range.upperBound, allowedEdits, false)]
             // Split in two ("Roam ies"): joined, it must be a closer match.
-            if i + 2 < words.count { candidates.append((words[i + 1].word + words[i + 2].word, words[i + 2].range.upperBound, allowedEdits - 1)) }
-            for (name, end, allowed) in candidates {
+            if i + 2 < words.count && !["is", "are", "was", "were", "am", "a", "the", "ready"].contains(words[i + 2].word) {
+                candidates.append((words[i + 1].word + words[i + 2].word, words[i + 2].range.upperBound, allowedEdits - 1, true))
+            }
+            for (name, end, allowed, joined) in candidates {
                 let d = distance(name)
+                if joined && d >= firstDistance { continue }
                 closest = min(closest ?? d, d)
                 if d <= allowed && plausible(name) {
                     guard atStart else { late = true; continue }
@@ -623,7 +648,11 @@ enum WakeWord {
         return out
     }
 
-    static func distance(_ word: String) -> Int { names.map { edits(word, $0) }.min() ?? Int.max }
+    static func distance(_ word: String) -> Int {
+        let base = names.map { edits(word, $0) }.min() ?? Int.max
+        guard custom == nil else { return base }
+        return ["sivas", "romies", "roomies", "roamies", "romees"].map { edits(word, $0) }.min().map { min(base, $0) } ?? base
+    }
 
     static func edits(_ a: String, _ b: String) -> Int {
         let a = Array(a), b = Array(b)
@@ -1387,6 +1416,13 @@ if args.contains("--test-wake") {
     }
     check("Hey Siva", "")
     check("Hey Siva, open Safari.", "open Safari.")
+    check("Hey Shiva", "")
+    check("Hey Shiva, tell me the time", "tell me the time")
+    check("Wake up Siva", "")
+    check("Wake up Siva, tell me the time", "tell me the time")
+    check("Wake up Shiva, tell me the time", "tell me the time")
+    check("Wake up Jarvis, tell me the time", "tell me the time")
+    check("Hey Jarvis", "")
     check("hey siva open safari", "open safari")
     check("Hey, Siva.", "")
     check("Hi Siva what time is it?", "what time is it?")
@@ -1437,7 +1473,7 @@ if args.contains("--test-wake") {
     check("Hey Jar vis, hello", "hello")
     check("Hey Travis", nil)
     check("Hey Service", nil)
-    check("Hey Siva", nil)
+    check("Hey Siva", "")
     check("Jarvis is great", nil)
     check("I told him hey Jarvis", nil)
     named(true, "Nova")

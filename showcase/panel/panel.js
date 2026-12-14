@@ -435,7 +435,8 @@
     ];
   }
   function tradingPage() {
-    const t = state.trading ?? {}, data = t.data, reports = t.reports;
+    const t = state.trading ?? {}, data = t.data, reports = t.reports, prefs = data?.preferences ?? {};
+    const tradePreferenceHelp = 'Saved preference only. SIVA is not authenticated with Groww and cannot submit orders. Groww requires an active API subscription, valid API authentication, and a pre-approved static IP for API orders.';
     const field = (label, type, key, value = '', attrs = {}) => el('label', { className: 'trading-field' }, el('span', { textContent: label }), el('input', { type, value, 'data-k': key, ...attrs }));
     const cards = (r) => el('div', { className: 'trading-cards' },
       ...[['Verified buys', String(r.buys)], ['Verified sells', String(r.sells)], ['Turnover', r.turnover.toFixed(2)], ['Invested capital', r.investedCapital.toFixed(2)], ['Realized P&L', r.realizedPnl == null ? 'Unavailable' : r.realizedPnl.toFixed(2)], ['Unrealized P&L', r.unrealizedPnl == null ? 'Unavailable' : r.unrealizedPnl.toFixed(2)], ['Brokerage and charges', r.charges.toFixed(2)]].map(([k, v]) => el('div', { className: 'trading-card' }, el('span', { textContent: k }), el('strong', { textContent: v }))));
@@ -452,18 +453,19 @@
           send({ type: 'trading_add', transaction: { symbol: val('trading-symbol'), side: val('trading-side'), quantity: val('trading-quantity'), price: val('trading-price'), charges: val('trading-charges'), at: new Date(`${val('trading-date')}T12:00:00`).toISOString() } });
           f.reset(); f.querySelector('[data-k="trading-date"]').value = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
         } } },
-          field('Symbol', 'text', 'trading-symbol', '', { required: true, maxLength: 24, autoComplete: 'off' }),
+          field('Symbol', 'text', 'trading-symbol', '', { required: true, maxLength: 24, autoComplete: 'off', pattern: '[A-Za-z0-9][A-Za-z0-9&._-]{0,23}', title: 'Use a valid exchange symbol.' }),
           el('label', { className: 'trading-field' }, el('span', { textContent: 'Side' }), el('select', { 'data-k': 'trading-side' }, el('option', { value: 'buy', textContent: 'Buy' }), el('option', { value: 'sell', textContent: 'Sell' }))),
-          field('Quantity', 'number', 'trading-quantity', '', { min: '0.000001', step: 'any', required: true }),
-          field('Entry/exit price', 'number', 'trading-price', '', { min: '0.000001', step: 'any', required: true }),
+          field('Quantity', 'number', 'trading-quantity', '', { min: '1', step: '1', required: true }),
+          field('Entry/exit price', 'number', 'trading-price', '', { min: '0.01', step: 'any', required: true }),
           field('Charges', 'number', 'trading-charges', '0', { min: '0', step: 'any', required: true }),
-          field('Transaction date', 'date', 'trading-date', new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10), { required: true }),
+          field('Transaction date', 'date', 'trading-date', new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10), { required: true, max: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10) }),
           el('button', { className: 'px btn primary', type: 'submit', textContent: 'Save unverified entry' }))),
-      group('Trading permissions', 'A preference does not authorize a financial action. SIVA has no Groww order connector; live and F&O trading remain unavailable.', null,
+      group('Trading permissions', 'These saved preferences never authorize a financial action. Live order execution and F&O remain unavailable until Groww authentication, network requirements, and safety checks are implemented and verified.', null,
         toggle('DeepSeek-only market analysis', 'No verified market-data feed is connected yet.', !!t.marketAnalysis, () => act('trading:analysis'), 'trading:analysis'),
         toggle('Opportunity alerts', 'No alerts are generated without verified market data.', !!t.alerts, () => act('trading:alerts'), 'trading:alerts'),
-        el('div', { className: 'setting' }, el('span', {}, 'Live trading', el('small', { textContent: 'Unavailable until an authenticated Groww order integration is verified.' })), el('button', { className: 'px switch', type: 'button', role: 'switch', 'aria-checked': 'false', disabled: true })),
-        el('div', { className: 'setting' }, el('span', {}, 'F&O trading', el('small', { textContent: 'Off and unavailable; derivatives orders are not supported.' })), el('button', { className: 'px switch', type: 'button', role: 'switch', 'aria-checked': 'false', disabled: true }))),
+        toggle('Live trading preference', tradePreferenceHelp, prefs.liveTradingPreference === true, () => act('trading:live'), 'trading:live'),
+        toggle('F&O trading preference', `Off by default. ${tradePreferenceHelp}`, prefs.fnoTradingPreference === true, () => act('trading:fno'), 'trading:fno'),
+        el('p', { className: 'why', textContent: 'Groww API status: official API available; SIVA connection is unauthenticated and order submission is unavailable.' })),
       group('Automatic report preferences', 'These preferences are saved. Scheduled report generation is not connected yet.', null,
         toggle('Automatic weekly report', null, !!t.weeklyReport, () => act('trading:weekly'), 'trading:weekly'),
         toggle('Automatic monthly report', null, !!t.monthlyReport, () => act('trading:monthly'), 'trading:monthly'),

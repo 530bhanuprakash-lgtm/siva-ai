@@ -13,7 +13,7 @@ export const isTradingIntent = (value = '') => {
   return /\b(?:groww|stocks?|shares?|equities|nifty|sensex|tickers?|portfolio|intraday|f\s*&\s*o|futures?|options?)\b/i.test(text)
     && /\b(?:buy|sell|trade|trading|invest(?:ment)?|analy[sz](?:e|ing|is)?|recommend|target|stop.?loss|order|opportunit(?:y|ies)|evaluate|risk)\b/i.test(text);
 };
-const empty = () => ({ version: 1, transactions: [], analyses: [], predictions: [], approvals: [], preferences: { riskLimits: {}, watchlist: [], strategy: '' } });
+const empty = () => ({ version: 1, transactions: [], analyses: [], predictions: [], approvals: [], preferences: { riskLimits: {}, watchlist: [], strategy: '', liveTradingPreference: false, fnoTradingPreference: false } });
 const seal = (key, value) => {
   const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(Buffer.from(AAD));
@@ -57,6 +57,7 @@ export function createTradingStore({ file, secrets }) {
         data = empty(); ready = true; await save();
       }
       if (data?.version !== 1 || !Array.isArray(data.transactions) || !Array.isArray(data.analyses) || !Array.isArray(data.predictions) || !Array.isArray(data.approvals)) throw new Error('Trading history has an unsupported format; data remains untouched.');
+      data.preferences = { ...empty().preferences, ...(data.preferences ?? {}) };
       ready = true; return this.summary();
     },
     get isReady() { return ready; },
@@ -64,9 +65,13 @@ export function createTradingStore({ file, secrets }) {
     async addTransaction(input) {
       if (!ready) throw new Error('Trading history is locked.');
       const source = ['manual', 'groww'].includes(input?.source) ? input.source : 'manual';
+      const note = cleanText(input?.note, 500);
       // No broker adapter is implemented yet, so even entries labelled Groww remain explicitly unverified.
-      const row = { id: randomBytes(12).toString('hex'), symbol: cleanText(input?.symbol, 24).toUpperCase(), side: input?.side === 'sell' ? 'sell' : input?.side === 'buy' ? 'buy' : '', quantity: safeNumber(input?.quantity, 'Quantity'), price: safeNumber(input?.price, 'Price'), charges: safeNumber(input?.charges ?? 0, 'Charges'), at: Number.isFinite(Date.parse(input?.at)) ? Date.parse(input.at) : Date.now(), source, verified: false, status: 'unverified', note: cleanText(input?.note, 500) };
-      if (!row.symbol || !row.side || row.quantity <= 0 || row.price <= 0) throw new Error('A transaction needs a symbol, buy/sell side, positive quantity, and positive price.');
+      const at = Date.parse(input?.at);
+      if (!Number.isFinite(at)) throw new Error('Transaction date must be a valid date.');
+      if (at > Date.now()) throw new Error('Transaction date cannot be in the future.');
+      const row = { id: randomBytes(12).toString('hex'), symbol: cleanText(input?.symbol, 24).toUpperCase(), side: input?.side === 'sell' ? 'sell' : input?.side === 'buy' ? 'buy' : '', quantity: safeNumber(input?.quantity, 'Quantity'), price: safeNumber(input?.price, 'Price'), charges: safeNumber(input?.charges ?? 0, 'Charges'), at, source, verified: false, status: 'unverified', note };
+      if (!/^[A-Z0-9][A-Z0-9&._-]{0,23}$/.test(row.symbol) || !row.side || !Number.isSafeInteger(row.quantity) || row.quantity <= 0 || row.price <= 0) throw new Error('A transaction needs a valid symbol, buy/sell side, whole positive quantity, and positive price.');
       data.transactions.push(row); await save(); return structuredClone(row);
     },
     async recordAnalysis(input) {
@@ -81,6 +86,8 @@ export function createTradingStore({ file, secrets }) {
       if (patch.watchlist) p.watchlist = [...new Set(patch.watchlist.map((x) => cleanText(x, 24).toUpperCase()).filter(Boolean))].slice(0, 200);
       if (patch.strategy != null) p.strategy = cleanText(patch.strategy, 1000);
       if (patch.riskLimits) p.riskLimits = Object.fromEntries(Object.entries(patch.riskLimits).slice(0, 30).map(([k, v]) => [cleanText(k, 50), safeNumber(v, 'Risk limit')]));
+      if (Object.hasOwn(patch, 'liveTradingPreference')) p.liveTradingPreference = patch.liveTradingPreference === true;
+      if (Object.hasOwn(patch, 'fnoTradingPreference')) p.fnoTradingPreference = patch.fnoTradingPreference === true;
       await save(); return structuredClone(p);
     },
     // Verification is intentionally unavailable until an authenticated Groww reconciliation adapter exists.

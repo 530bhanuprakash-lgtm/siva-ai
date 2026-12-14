@@ -8,12 +8,12 @@ const noop = () => {};
 const src = fs.readFileSync(new URL('../../../siva/voice-out.js', import.meta.url), 'utf8');
 const chunk = Buffer.alloc(4410 * 2).toString('base64'); // 0.1 s at 44.1 kHz
 // A player with its own clock; starts: when each chunk was scheduled to play.
-function player(linux) {
+function player(linux, { resumeFails = false } = {}) {
   const clock = { t: 0 }, starts = [];
   class AudioContext {
-    constructor() { this.state = 'running'; this.destination = {}; }
+    constructor() { this.state = resumeFails ? 'suspended' : 'running'; this.destination = {}; }
     get currentTime() { return clock.t; }
-    resume() {}
+    resume() { return resumeFails ? Promise.reject(new Error('resume denied')) : Promise.resolve(); }
     createGain() { return { gain: { value: 1, cancelScheduledValues: noop, setValueAtTime: noop, linearRampToValueAtTime: noop }, connect: noop }; }
     createAnalyser() { return { connect: noop, getFloatTimeDomainData: noop }; }
     createBuffer(_c, n, rate) { return { duration: n / rate, getChannelData: () => new Float32Array(n) }; }
@@ -97,3 +97,21 @@ for (const linux of [true, false]) {
   assert.ok(out.finished('replacement'));
 }
 console.log('voiceout tests: passed');
+
+// A suspended WebAudio output used to fail silently: the UI received PCM, but no sound or useful error.
+{
+  const p = player(false, { resumeFails: true }), errors = [];
+  p.out.setErrorHandler((message) => errors.push(message));
+  p.out.handle({ id: 'blocked', rate: 44100, pcm: chunk });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /resume denied/);
+}
+{
+  const p = player(false), errors = [];
+  p.out.setErrorHandler((message) => errors.push(message));
+  p.out.handle({ id: 'bad-rate', rate: 1_000_000, pcm: chunk });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /sample rate/);
+}
+console.log('voiceout error-reporting tests: passed');

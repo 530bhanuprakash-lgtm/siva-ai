@@ -15,8 +15,11 @@ export const wantsLive = (text) => START.test(clean(text));
 
 // The whole of what they said is a goodbye: "bye", "ok thanks bye", "that's all for now", "stop talking", "we're done".
 // Not "bye" inside a sentence ("how do I say bye in French").
-const END = /^(?:(?:ok|okay|alright|right|thanks|thank you|cool|great|perfect|awesome|nice|that's it|yeah|yes|no|nope)\s+)*(?:bye|goodbye|good bye|bye bye|see you|see ya|see you later|talk later|talk to you later|later|that's all|that's all for now|that's it for now|that's everything|i'm done|we're done|done for now|end (?:the )?(?:conversation|chat|live mode)|stop (?:talking|listening|live mode)|exit live mode|good night|goodnight|cheers)(?:\s+(?:for now|then|now|thanks|thank you|bye|buddy|jarvis|mate))*$/;
+const END = /^(?:(?:ok|okay|alright|right|thanks|thank you|cool|great|perfect|awesome|nice|that's it|yeah|yes|no|nope)\s+)*(?:bye|goodbye|good bye|bye bye|see you|see ya|see you later|talk later|talk to you later|later|that's all|that's all for now|that's it for now|that's everything|i'm done|we're done|done for now|end (?:the )?(?:conversation|chat|live mode)|stop (?:talking|listening|live mode)|go to sleep|exit live mode|good night|goodnight|cheers)(?:\s+(?:for now|then|now|thanks|thank you|bye|buddy|jarvis|siva|shiva|mate))*$/;
 export const saysGoodbye = (text) => END.test(clean(text));
+
+/** A live voice turn gets another mic take after each spoken reply, until an explicit ending or a non-voice reply. */
+export const continuesLive = ({ on, ending, byVoice }) => !!on && !ending && !!byVoice;
 
 /** The live-state line while a live conversation is on (empty otherwise). */
 export function liveLine(live) {

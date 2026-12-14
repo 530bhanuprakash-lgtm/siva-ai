@@ -20,6 +20,12 @@
   // audio. Placed in time by how much of the reply has played (pauses for tools don't count) and how fast it talks.
   const feels = new Map();
   let sched = [], cursor = 0, heard = 0;
+  let onPlaybackError = () => {}, playbackErrorSent = false, resumeTimer = 0;
+  const playbackError = (why) => {
+    if (playbackErrorSent) return;
+    playbackErrorSent = true;
+    onPlaybackError(String(why || 'The audio output did not start.').slice(0, 180));
+  };
   // The audio clock only advances. Count each completed chunk once, excluding gaps.
   function played() {
     if (!ac || id == null) return null;
@@ -39,14 +45,28 @@
     if (!ac) {
       // Fish sends 44.1 kHz; a context at the same rate avoids resampling every chunk (older WebKit can't set it).
       // Gemini's 24 kHz chunks say their own rate and are resampled as they play.
-      try { ac = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }); } catch { ac = new AudioContext({ latencyHint: 'interactive' }); }
+      try { ac = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }); }
+      catch { try { ac = new AudioContext({ latencyHint: 'interactive' }); } catch (e) { playbackError(e?.message || 'AudioContext is unavailable.'); return null; } }
       out = ac.createGain();
       meter = ac.createAnalyser(); meter.fftSize = 512; buf = new Float32Array(meter.fftSize);
       // The volume setting comes after the meter, so a quiet voice still moves the mouth fully.
       vol = ac.createGain(); vol.gain.value = volume;
       out.connect(meter); meter.connect(vol); vol.connect(ac.destination);
+      ac.onstatechange = () => {
+        if (ac.state === 'running') { playbackErrorSent = false; clearTimeout(resumeTimer); resumeTimer = 0; }
+        else if (live.size && !resumeTimer) resumeTimer = setTimeout(() => {
+          resumeTimer = 0;
+          if (live.size && ac?.state !== 'running') playbackError('Audio playback is blocked or suspended. Check the Windows output device and volume, then restart SIVA if needed.');
+        }, 1200);
+      };
     }
-    if (ac.state !== 'running') ac.resume().catch(() => {});
+    if (ac.state !== 'running') {
+      try {
+        Promise.resolve(ac.resume()).then(() => {
+          if (ac?.state !== 'running' && live.size) playbackError('Audio playback remains suspended. Check the Windows output device and volume.');
+        }).catch((e) => playbackError(e?.message || 'Audio playback could not resume.'));
+      } catch (e) { playbackError(e?.message || 'Audio playback could not resume.'); }
+    }
     return ac;
   };
 
@@ -70,8 +90,12 @@
 
   const play = (m) => {
     const a = ctx();
+    if (!a) return;
+    try {
     if (m.id !== id) { stop(); id = m.id; secs = cursor = heard = 0; sched = []; if (!late) lead = Math.max(LEAD, lead * 0.75); late = false; }
-    const b = pcm(m.pcm, m.rate || 44100), s = a.createBufferSource();
+    const rate = Number(m.rate) || 44100;
+    if (!Number.isFinite(rate) || rate < 8000 || rate > 192000) throw new Error('The speech stream has an invalid sample rate.');
+    const b = pcm(m.pcm, rate), s = a.createBufferSource();
     s.buffer = b; s.connect(out);
     const now = a.currentTime;
     // A new reply fades in over 30 ms (a replaced reply's tail never plays at full level).
@@ -83,10 +107,12 @@
     s.start(at); endAt = at + b.duration; secs += b.duration; sched.push([at, b.duration]);
     live.add(s);
     s.onended = () => live.delete(s);
+    } catch (e) { playbackError(e?.message || 'The speech audio could not be decoded or scheduled.'); }
   };
 
   let vol = null, volume = 1;
   R.voiceOut = {
+    setErrorHandler(fn) { onPlaybackError = typeof fn === 'function' ? fn : () => {}; },
     setVolume(v) { volume = Number.isFinite(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : 1; if (vol) vol.gain.value = volume; },
     handle(m) {
       if (m.stop) return stop();

@@ -1,7 +1,7 @@
 // Live conversation: what starts and ends it, and what the model is told. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { LIVE_WAIT, liveLine, saysGoodbye, wantsLive } from '../live.mjs';
+import { LIVE_WAIT, continuesLive, liveLine, saysGoodbye, wantsLive } from '../live.mjs';
 
 for (const t of ["Let's talk", "let’s talk about my week", 'Live mode', 'Okay, start a conversation', 'Talk to me', 'can we chat?', "Hey, let's have a chat"]) assert.ok(wantsLive(t), `starts: ${t}`);
 for (const t of ['What time is it?', 'Tell me about live music', 'Remind me to talk to Sam', "I'd talk to the bank"]) assert.ok(!wantsLive(t), `doesn't start: ${t}`);
@@ -16,6 +16,11 @@ assert.match(liveLine({ on: true }), /not a report/);
 assert.doesNotMatch(liveLine({ on: true }), /goodbye: say/);
 assert.match(liveLine({ on: true, ending: true }), /short, warm goodbye/);
 assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allows');
+for (const phrase of ['Goodbye Siva', 'Goodbye Shiva', 'Go to sleep', 'Stop listening']) assert.ok(saysGoodbye(phrase), `ends: ${phrase}`);
+assert.equal(continuesLive({ on: true, ending: false, byVoice: true }), true, 'a spoken live turn listens again');
+assert.equal(continuesLive({ on: true, ending: false, byVoice: false }), false, 'typed turns do not trigger another mic take');
+assert.equal(continuesLive({ on: true, ending: true, byVoice: true }), false, 'a goodbye ends after its final spoken reply');
+assert.equal(continuesLive({ on: false, ending: false, byVoice: true }), false, 'a closed live session does not restart');
 // The wiring: what starts it, keeps it listening, and ends it, across the sidecar, the voice bridge and the overlay.
 {
   const rd = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -23,7 +28,7 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
   assert.match(side, /m\.mode === 'wake'\) startLive\('wake'\)/, 'the wake word starts it');
   assert.match(side, /!live\.on && wantsLive\(m\.text\)\) startLive\('asked'\)/, "so does \"let's talk\"");
   assert.match(side, /live\.on && saysGoodbye\(m\.text\)\) live\.ending = true/, 'goodbye ends it after one last reply');
-  assert.match(side, /const liveNext = live\.on && !live\.ending && byVoice/, 'it listens again after each spoken reply');
+  assert.match(side, /const liveNext = continuesLive\(\{ on: live\.on, ending: live\.ending, byVoice \}\)/, 'it listens again after each spoken reply');
   assert.match(side, /wait: live\.on \? LIVE_WAIT/, 'for the live wait');
   assert.match(side, /endLive\('esc'\)/, 'Esc ends it');
   assert.match(side, /m\.code === 'nothing_heard' && live\.on\) \{ endLive\('quiet'\)/, 'silence ends it');

@@ -42,7 +42,7 @@ import { describeMarks } from './marks.mjs';
 import { faviconFor, LIMITS } from './draw.mjs';
 import { QUESTIONS, openNote, answerTurn, wantsSkip, endsChat, splitTurn, plain, stripNote, tourBeats, goalFrom, showcaseBeats } from './intro.mjs';
 import { SpeechText, CueFilter, VOICE_CUES, LISTEN_SECS, listenWait, listensAfter } from './speech.mjs';
-import { LIVE_IDLE, LIVE_WAIT, liveLine, saysGoodbye, wantsLive } from './live.mjs';
+import { LIVE_IDLE, LIVE_WAIT, continuesLive, liveLine, saysGoodbye, wantsLive } from './live.mjs';
 import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
 import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { handoffNote } from './quote.mjs';
@@ -855,7 +855,8 @@ function anim(name, args = {}) {
 // Tools that take long enough to need a spoken beat first.
 const SLOW_TOOLS = new Set(['web_search', 'web_fetch', 'see_photo', 'take_screenshot', 'read_window', 'act_in_app', 'run_command', 'search_files', 'list_windows']);
 // How replies are written: for bubbles (text only), or for the ear (spoken with Fish Audio or Gemini, details on screen).
-const VOICE_ON = () => config.replies === 'voice' && speech.on;
+let liveVoiceActive = false;
+const VOICE_ON = () => (config.replies === 'voice' || liveVoiceActive) && speech.on;
 // VoiceStudio's engines would read voice cues out, so its prompt has no cue paragraph (and any cue left is removed).
 const replyStyle = () => !VOICE_ON() ? TEXT_STYLE : tts().local ? VOICE_STYLE : `${VOICE_STYLE}\n${CUE_STYLE}`;
 const TEXT_STYLE = `Small speech bubbles: 1 to 3 sentences unless asked for detail. Light markdown (**key word**, \`code\` for commands/files, [links](https://…)), occasional emoji; no headings, tables or *waves*. A quick web fact stays a short bubble. Lists: one sentence before the points; the card renders markdown, no preamble.`;
@@ -1534,22 +1535,25 @@ const autoListenOn = () => VOICE_OK && !!config.voice && !!config.autoListen && 
 // Started by the wake word (or "let's talk"), it listens again after every reply until they say goodbye, press Esc or
 // stop talking. waiting: a listen after a reply is open; heard: words came in it.
 const live = { on: false, ending: false, waiting: false, heard: false, startedAt: 0, turns: 0 };
-const liveOK = () => VOICE_OK && !!config.voice && !!config.liveVoice && voiceReady() && !intro;
+const liveOK = () => VOICE_OK && !!config.voice && voiceReady() && !intro;
 function startLive(why) {
-  if (live.on || !liveOK()) return;
+  if (live.on || !liveOK() || (why !== 'wake' && !config.liveVoice)) return;
   Object.assign(live, { on: true, ending: false, waiting: false, heard: true, startedAt: Date.now(), last: Date.now(), turns: 0 });
+  liveVoiceActive = true; // a live conversation speaks even when normal replies are set to text
   // A safety net: whatever path a turn takes, a conversation with nothing going on for a minute is over (the overlay
   // would otherwise keep hiding what's heard).
   clearInterval(live.timer);
   live.timer = setInterval(() => { if (busy || voiceBusy || saidPending) live.last = Date.now(); else if (Date.now() - live.last > LIVE_IDLE) endLive('idle'); }, 5000);
   logLine('live', { start: why });
   ui({ kind: 'live', on: true, spoken: VOICE_ON() });
+  if (!speech.on) say(`I'm listening, but ${tts().name} is not connected yet. Add its voice key in Speaking to hear my replies.`, 'concerned');
 }
 function endLive(why) {
   if (!live.on) return;
   logLine('live', { end: why, turns: live.turns, secs: Math.round((Date.now() - live.startedAt) / 1000) });
   clearInterval(live.timer);
   Object.assign(live, { on: false, ending: false, waiting: false, timer: null });
+  liveVoiceActive = false;
   ui({ kind: 'live', on: false });
 }
 // The agents' news waits for a quiet moment (desk.tick): nothing running or queued, not listening, the last reply
@@ -1740,7 +1744,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     ink.endRequest();
     // Asked by voice and answered with a question: the overlay opens the mic once the reply has been typed and said.
     // A reminder nudge, with "Listen after reminders" on: the same hands-free listen, for "snooze 10 minutes".
-    const liveNext = live.on && !live.ending && byVoice;
+    const liveNext = continuesLive({ on: live.on, ending: live.ending, byVoice });
     const listen = !stalled && !controller.signal.aborted && ((byVoice && autoListenOn() && listensAfter(lastReply, config.listenEvery)) || liveNext || (listenAfter && snoozeListenOn())) ? { turn, speech: voice?.id ?? null } : null;
     if (live.on && byVoice) { live.turns++; if (live.ending) endLive('bye'); else if (stalled || controller.signal.aborted) endLive('stopped'); }
     autoTurn = listen ? turn : null;
@@ -2594,6 +2598,11 @@ function onVoice(m) {
   else if (m.type === 'voice_ready') micPick();
   else if (m.type === 'voice_mics') { mics = cleanMics(m); panel(); }
   else if (m.type === 'voice_lang') { langInfo = { id: String(m.id ?? ''), engine: String(m.engine ?? ''), online: !!m.online }; logLine('speech_lang', langInfo); panel(); }
+  else if (m.type === 'voice_playback_error') {
+    logLine('speech_playback_error', { reason: String(m.message ?? 'audio output unavailable').replace(/(?:bearer|token|api.?key|secret)\s*[:=]?\s*\S+/gi, '[redacted]').slice(0, 180) });
+    const where = process.platform === 'win32' ? 'Check Settings > System > Sound > Output and SIVA’s volume.' : 'Check your selected audio output and volume.';
+    say(`I couldn't play my voice. ${where} My reply is still available as text.`, 'concerned');
+  }
   else if (m.type === 'voice_error') {
     if (m.code === 'nothing_heard' && snap) { snap.waitingVoice = false; return; }
     if (m.code === 'nothing_heard' && live.on) { endLive('quiet'); return; } // the conversation just ran out: no telling-off
@@ -2891,7 +2900,14 @@ async function onMenu(id, via) {
   else if (id === 'trading:weekly') { config.tradingWeeklyReport = config.tradingWeeklyReport !== true; saveConfig(); panel(); }
   else if (id === 'trading:monthly') { config.tradingMonthlyReport = config.tradingMonthlyReport !== true; saveConfig(); panel(); }
   else if (id === 'trading:accuracy') { config.tradingAccuracyReport = config.tradingAccuracyReport !== true; saveConfig(); panel(); }
-  else if (id === 'trading:live' || id === 'trading:fno') { config.tradingLive = false; config.tradingFno = false; saveConfig(); panel(); panelNote('Live orders are unavailable: SIVA has no authenticated Groww order adapter. No order was sent.'); }
+  else if (id === 'trading:live' || id === 'trading:fno') {
+    if (!tradingReady) return panelNote(tradingProblem || 'Trading preferences are locked until the encrypted store is ready.', true);
+    const key = id === 'trading:live' ? 'liveTradingPreference' : 'fnoTradingPreference';
+    const value = trading.summary().preferences[key] !== true;
+    await trading.setPreferences({ [key]: value });
+    panel();
+    panelNote(`${id === 'trading:live' ? 'Live trading' : 'F&O trading'} preference ${value ? 'saved as on' : 'saved as off'}. Order execution remains unavailable; this switch never authorizes an order.`);
+  }
   else if (id === 'trading:delete') {
     if (!tradingReady) return panelNote(tradingProblem || 'Open the Trading page after its secure local store is ready.');
     if (!tradingDeleteArmed) { tradingDeleteArmed = true; setTimeout(() => { tradingDeleteArmed = false; }, 10_000).unref?.(); return panelNote('Click Delete Trading History again within 10 seconds to confirm permanent deletion.', true); }

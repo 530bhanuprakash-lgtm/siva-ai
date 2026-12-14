@@ -57,7 +57,7 @@ impl WakeWord {
     fn plausible(&self, heard: &str) -> bool {
         match (&self.custom, self.names.first()) {
             (Some(_), Some(n)) => heard.chars().next() == n.chars().next() && heard.chars().count() + 1 >= n.chars().count(),
-            _ => heard.starts_with('r') && heard.contains('m') && heard.chars().count() >= 5,
+            _ => heard == "sivas" || heard == "romis" || (heard.starts_with('r') && heard.contains('m') && heard.chars().count() >= 6),
         }
     }
 
@@ -85,6 +85,31 @@ impl WakeWord {
     /// The match, plus the closest name's edit distance after a greeting (None if no greeting).
     pub fn scan(&self, text: &str) -> Scan {
         let words = tokens(text);
+        // These are fixed Siva aliases, independent of the optional custom wake name. Keep the greeting,
+        // "wake up", and the name out of the request even when the recognizer includes the whole phrase.
+        for i in 0..words.len() {
+            let before = &text[if i == 0 { 0 } else { words[i - 1].end }..words[i].start];
+            let at_start = i <= 2 || before.contains(['.', '?', '!']);
+            if !at_start { continue; }
+            let (name_at, name_end) = if GREETINGS.contains(&words[i].word.as_str()) {
+                (i + 1, i + 2)
+            } else if words[i].word == "wake" && words.get(i + 1).is_some_and(|w| w.word == "up") {
+                (i + 2, i + 3)
+            } else { continue; };
+            if name_at >= words.len() { continue; }
+            let separated = if GREETINGS.contains(&words[i].word.as_str()) {
+                text[words[i].end..words[name_at].start].chars().all(|c| c == ' ' || c == ',')
+            } else {
+                text[words[i].end..words[i + 1].start].chars().all(char::is_whitespace)
+                    && text[words[i + 1].end..words[name_at].start].chars().all(char::is_whitespace)
+            };
+            if !separated { continue; }
+            let Some(name) = words.get(name_at) else { continue; };
+            if name_at >= words.len() || !["siva", "shiva", "jarvis"].contains(&name.word.as_str()) { continue; }
+            let end = words[name_end - 1].end;
+            let rest = text[end..].trim_start_matches(|c: char| !c.is_alphanumeric()).trim().to_string();
+            return Scan { rest: Some(rest), distance: Some(0) };
+        }
         let mut closest: Option<usize> = None;
         for i in 0..words.len().saturating_sub(1) {
             let w = &words[i];
@@ -98,13 +123,15 @@ impl WakeWord {
             if !text[w.end..words[i + 1].start].chars().all(|c| c == ' ' || c == ',') {
                 continue;
             }
-            let mut candidates = vec![(words[i + 1].word.clone(), words[i + 1].end, self.allowed_edits())];
+            let first_distance = self.distance(&words[i + 1].word);
+            let mut candidates = vec![(words[i + 1].word.clone(), words[i + 1].end, self.allowed_edits(), false)];
             // Split in two ("Roam ies"): joined, it must be a closer match.
-            if i + 2 < words.len() {
-                candidates.push((words[i + 1].word.clone() + &words[i + 2].word, words[i + 2].end, self.allowed_edits() - 1));
+            if i + 2 < words.len() && !["is", "are", "was", "were", "am", "a", "the", "ready"].contains(&words[i + 2].word.as_str()) {
+                candidates.push((words[i + 1].word.clone() + &words[i + 2].word, words[i + 2].end, self.allowed_edits() - 1, true));
             }
-            for (name, end, allowed) in candidates {
+            for (name, end, allowed, joined) in candidates {
                 let d = self.distance(&name);
+                if joined && d >= first_distance { continue; }
                 closest = Some(closest.map_or(d, |c| c.min(d)));
                 if (d as i64) <= allowed && self.plausible(&name) && at_start {
                     let rest = text[end..].trim_start_matches(|c: char| !c.is_alphanumeric());
@@ -116,7 +143,9 @@ impl WakeWord {
     }
 
     fn distance(&self, word: &str) -> usize {
-        self.names.iter().map(|n| edits(word, n)).min().unwrap_or(usize::MAX)
+        let names: &[&str] = if self.custom.is_none() { &["siva", "sivas", "romies", "roomies", "roamies", "romees"] } else { &[] };
+        let base = self.names.iter().map(|n| edits(word, n)).min().unwrap_or(usize::MAX);
+        names.iter().map(|n| edits(word, n)).min().unwrap_or(base).min(base)
     }
 }
 
@@ -188,6 +217,12 @@ mod tests {
         let w = WakeWord::default();
         for (text, want) in [
             ("Hey Siva", Some("")),
+            ("Hey Shiva", Some("")),
+            ("Hey Shiva, what time is it?", Some("what time is it?")),
+            ("Wake up Siva", Some("")),
+            ("Wake up Siva, what time is it?", Some("what time is it?")),
+            ("Wake up Shiva, what time is it?", Some("what time is it?")),
+            ("Wake up Jarvis, what time is it?", Some("what time is it?")),
             ("Hey Siva, open Safari.", Some("open Safari.")),
             ("hey siva open safari", Some("open safari")),
             ("Hey, Siva.", Some("")),
@@ -249,7 +284,7 @@ mod tests {
             ("Hey Jar vis, hello", Some("hello")),
             ("Hey Travis", None),
             ("Hey Service", None),
-            ("Hey Siva", None),
+            ("Hey Siva", Some("")),
             ("Jarvis is great", None),
             ("I told him hey Jarvis", None),
         ] {
@@ -261,7 +296,7 @@ mod tests {
         assert!(w.set_name(Some("")));
         assert_eq!(w.custom(), None);
         check(&w, "Hey Siva, open Mail", Some("open Mail"));
-        check(&w, "Hey Jarvis", None);
+        check(&w, "Hey Jarvis", Some(""));
         assert!(w.set_name(None));
     }
 }

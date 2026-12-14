@@ -19,7 +19,14 @@ try {
   assert.equal(isTradingIntent('(System: a reminder mentions stock trading)'), false, 'system messages do not trigger the user guard');
   const store = createTradingStore({ file, secrets });
   await store.open();
-  const row = await store.addTransaction({ symbol: 'TEST', side: 'buy', quantity: 2, price: 100, source: 'groww', verificationRef: 'untrusted-input' });
+  assert.equal(store.summary().preferences.liveTradingPreference, false, 'live preference is off by default');
+  assert.equal(store.summary().preferences.fnoTradingPreference, false, 'F&O preference is independently off by default');
+  await store.setPreferences({ liveTradingPreference: true });
+  assert.equal(store.summary().preferences.liveTradingPreference, true);
+  assert.equal(store.summary().preferences.fnoTradingPreference, false, 'turning on cash trading does not turn on F&O');
+  await store.setPreferences({ fnoTradingPreference: true });
+  assert.equal(store.summary().preferences.fnoTradingPreference, true);
+  const row = await store.addTransaction({ symbol: 'TEST', side: 'buy', quantity: 2, price: 100, at: '2026-12-01T12:00:00Z', source: 'groww', verificationRef: 'untrusted-input' });
   assert.equal(row.verified, false, 'a supplied Groww label/reference cannot verify an order');
   await assert.rejects(store.recordAnalysis({ provider: 'gemini', symbol: 'TEST', analysis: 'no', prediction: 'buy' }), /Only DeepSeek/);
   await store.recordAnalysis({ provider: 'deepseek', symbol: 'TEST', analysis: 'sample analysis', prediction: 'hold' });
@@ -40,6 +47,8 @@ try {
   const restored = createTradingStore({ file, secrets });
   await restored.open();
   assert.equal(restored.summary().transactions[0].status, 'unverified', 'ledger persists without upgrading verification');
+  assert.equal(restored.summary().preferences.liveTradingPreference, true, 'live preference persists in the encrypted store');
+  assert.equal(restored.summary().preferences.fnoTradingPreference, true, 'F&O preference persists separately');
   assert.equal(tradingReport(restored.summary().transactions).verifiedTransactions, 0);
   assert.equal(tradingReport(restored.summary().transactions).realizedPnl, null);
   const verified = [
@@ -52,6 +61,10 @@ try {
   assert.equal(report.investedCapital, 505);
   assert.equal(report.unrealizedPnl, null, 'no verified quote means unknown unrealized P&L');
   await assert.rejects(restored.addTransaction({ symbol: 'TEST', side: 'buy', quantity: 1, price: 2, note: 'OTP=1234' }), /cannot contain/);
+  await assert.rejects(restored.addTransaction({ symbol: 'TEST', side: 'buy', quantity: 1.5, price: 2, at: '2026-12-01T12:00:00Z' }), /whole positive quantity/);
+  await assert.rejects(restored.addTransaction({ symbol: 'BAD SYMBOL', side: 'buy', quantity: 1, price: 2, at: '2026-12-01T12:00:00Z' }), /valid symbol/);
+  await assert.rejects(restored.addTransaction({ symbol: 'TEST', side: 'buy', quantity: 1, price: 2, at: 'not-a-date' }), /valid date/);
+  await assert.rejects(restored.addTransaction({ symbol: 'TEST', side: 'buy', quantity: 1, price: 2, at: '2099-01-01T12:00:00Z' }), /cannot be in the future/);
   await restored.deleteHistory();
   assert.equal(restored.summary().counts.transactions, 0);
   console.log('trading ledger tests: passed');
