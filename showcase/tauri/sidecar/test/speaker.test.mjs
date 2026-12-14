@@ -232,6 +232,16 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   made.at(-1).onAudio(new Uint8Array([1, 0]));
   assert.equal(out.at(-1).rate, 44100);
 }
+{ // A provider-reported WAV sample rate reaches the PCM player instead of the default rate.
+  const out = [], made = [];
+  class RateVoice extends FakeVoice { constructor(options) { super(options); made.push(this); } }
+  const sp = createSpeaker({ emit: (m) => out.push(m), FishVoiceImpl: FakeVoice, account: async () => ({ ok: true, credit: 1 }), beatPhrases: [], bundled: () => null,
+    providers: { groq: { ...PROVIDERS.groq, Voice: RateVoice, account: async () => ({ ok: true }) } } });
+  sp.setProvider('groq'); sp.setKey('gsk-test'); await tick(); await tick();
+  const r = sp.start(); r.say('Sample rate check.');
+  made.at(-1).onAudio(new Uint8Array([1, 0]), 16000);
+  assert.equal(out.at(-1).rate, 16000, 'provider sample rate is preserved');
+}
 { // A Fish account check still out when the service changes says nothing about Gemini's model.
   let answer;
   const sp = createSpeaker({ emit: () => {}, FishVoiceImpl: FakeVoice, account: () => new Promise((r) => { answer = r; }),

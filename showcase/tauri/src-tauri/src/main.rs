@@ -2166,6 +2166,8 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
                 to_voice(app, &json!({ "cmd": "mute", "on": mute }));
                 let sound = msg.get("sound").and_then(Value::as_bool).unwrap_or(true);
                 to_voice(app, &json!({ "cmd": "sound", "on": sound }));
+                let cloud_stt = msg.get("cloudStt").and_then(Value::as_bool).unwrap_or(false);
+                to_voice(app, &json!({ "cmd": "cloud_stt", "on": cloud_stt }));
                 let wake = msg.get("wake").and_then(Value::as_bool).unwrap_or(false);
                 to_voice(app, &json!({ "cmd": "wake", "on": wake }));
                 let name = msg.get("wakeName").and_then(Value::as_str).unwrap_or("");

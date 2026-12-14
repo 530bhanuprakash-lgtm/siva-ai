@@ -26,8 +26,8 @@ assert.equal(continuesLive({ on: false, ending: false, byVoice: true }), false, 
   const rd = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
   const side = rd('../sidekick.mjs'), rust = rd('../../src-tauri/src/voice.rs'), host = rd('../../../siva/host.js'), agent = rd('../../../siva/agent.js');
   assert.match(side, /m\.mode === 'wake'\) startLive\('wake'\)/, 'the wake word starts it');
-  assert.match(side, /!live\.on && wantsLive\(m\.text\)\) startLive\('asked'\)/, "so does \"let's talk\"");
-  assert.match(side, /live\.on && saysGoodbye\(m\.text\)\) live\.ending = true/, 'goodbye ends it after one last reply');
+  assert.match(side, /!live\.on && wantsLive\(text\)\) startLive\('asked'\)/, "so does \"let's talk\"");
+  assert.match(side, /live\.on && saysGoodbye\(text\)\) live\.ending = true/, 'goodbye ends it after one last reply');
   assert.match(side, /const liveNext = continuesLive\(\{ on: live\.on, ending: live\.ending, byVoice \}\)/, 'it listens again after each spoken reply');
   assert.match(side, /wait: live\.on \? LIVE_WAIT/, 'for the live wait');
   assert.match(side, /endLive\('esc'\)/, 'Esc ends it');

@@ -59,7 +59,7 @@ pub enum Ev {
     StdinClosed,
     Level(f64),
     AudioFailed(MicError),
-    Text { take: u64, text: String, last: bool, wake: bool },
+    Text { take: u64, text: String, last: bool, wake: bool, cloud_audio: Option<String> },
     EngineFailed(String),
 }
 
@@ -71,6 +71,31 @@ struct Job {
     last: bool,
     /// A read of something said while listening for the wake phrase.
     wake: bool,
+    cloud_audio: bool,
+}
+
+fn cloud_wav(audio: &[f32]) -> Option<String> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    {
+        let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut writer = hound::WavWriter::new(&mut bytes, spec).ok()?;
+        for sample in audio { writer.write_sample((sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).ok()?; }
+        writer.finalize().ok()?;
+    }
+    Some(base64_encode(&bytes.into_inner()))
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for c in bytes.chunks(3) {
+        let n = ((c[0] as u32) << 16) | ((c.get(1).copied().unwrap_or(0) as u32) << 8) | c.get(2).copied().unwrap_or(0) as u32;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if c.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if c.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+    }
+    out
 }
 
 fn model_present(dir: &Path) -> bool {
@@ -122,8 +147,9 @@ fn spawn_engine(dir: PathBuf, tx: Sender<Ev>) -> (Sender<Job>, thread::JoinHandl
                 Some(i) => jobs.swap_remove(i),
                 None => jobs.pop().expect("at least one job"),
             };
+            let cloud_audio = if job.last && job.cloud_audio { cloud_wav(&job.audio) } else { None };
             let text = transcribe(&mut asr, job.audio);
-            if tx.send(Ev::Text { take: job.take, text, last: job.last, wake: job.wake }).is_err() {
+            if tx.send(Ev::Text { take: job.take, text, last: job.last, wake: job.wake, cloud_audio }).is_err() {
                 return;
             }
         }
@@ -260,6 +286,8 @@ struct Voice {
     // This take was started by the phrase, which took this many words: they aren't part of what was said.
     woke: bool,
     wake_words: usize,
+    cloud_stt: bool,
+    pending_cloud_audio: Option<String>,
     tx: Sender<Ev>,
     t0: Instant,
 }
@@ -311,6 +339,8 @@ impl Voice {
             wake_reading: false,
             woke: false,
             wake_words: 0,
+            cloud_stt: false,
+            pending_cloud_audio: None,
             tx,
             t0: Instant::now(),
         }
@@ -522,7 +552,7 @@ impl Voice {
         }
         self.read_at = now;
         self.read_len = audio.len();
-        self.reading = engine.send(Job { take: self.take, audio, last: false, wake: false }).is_ok();
+        self.reading = engine.send(Job { take: self.take, audio, last: false, wake: false, cloud_audio: false }).is_ok();
     }
 
     fn finish(&mut self) {
@@ -547,18 +577,19 @@ impl Voice {
         self.stop_audio();
         let audio = std::mem::take(&mut *self.buf.lock().unwrap());
         match &self.engine {
-            Some(engine) if self.spoke && engine.send(Job { take: self.take, audio, last: true, wake: false }).is_ok() => self.final_until = Some(now + FINAL_TIMEOUT),
+            Some(engine) if self.spoke && engine.send(Job { take: self.take, audio, last: true, wake: false, cloud_audio: self.cloud_stt }).is_ok() => self.final_until = Some(now + FINAL_TIMEOUT),
             _ => self.finalize(),
         }
     }
 
-    fn on_text(&mut self, take: u64, text: String, last: bool) {
+    fn on_text(&mut self, take: u64, text: String, last: bool, cloud_audio: Option<String>) {
         if take != self.take {
             return;
         }
         if !last {
             self.reading = false;
         }
+        if last { self.pending_cloud_audio = cloud_audio; }
         // A take started by the wake phrase: the phrase itself isn't part of what was said.
         let text = if self.woke && !text.is_empty() { self.wake.match_rest(&text).unwrap_or_else(|| wake::dropping(self.wake_words, &text)) } else { text };
         // A closing read that came back empty keeps whatever the live reads heard.
@@ -616,15 +647,17 @@ impl Voice {
         self.stop_audio();
         self.tail_until = None;
         self.final_until = None;
+        let take = self.take;
         self.take += 1;
         self.phase = Phase::Idle;
         self.woke = false;
         self.wake_cooldown_until = self.now() + WAKE_COOLDOWN;
         let text = self.best.trim().to_string();
         let area = self.ink.take();
-        if !text.is_empty() {
+        if !text.is_empty() || self.pending_cloud_audio.is_some() {
             // What was circled on screen while talking rides along with the words.
-            let mut msg = json!({ "type": "final", "text": text });
+            let mut msg = json!({ "type": "final", "text": text, "take": take });
+            if let Some(audio) = self.pending_cloud_audio.take() { msg["audio"] = json!(audio); }
             if let Some(a) = area {
                 msg["area"] = a;
                 log("sent what was said, with the circled area");
@@ -790,7 +823,7 @@ impl Voice {
                     buf[start.min(buf.len())..].to_vec()
                 };
                 if let Some(engine) = &self.engine {
-                    self.wake_reading = engine.send(Job { take: self.take, audio, last: false, wake: true }).is_ok();
+                    self.wake_reading = engine.send(Job { take: self.take, audio, last: false, wake: true, cloud_audio: false }).is_ok();
                 }
                 return;
             }
@@ -864,6 +897,10 @@ impl Voice {
                     self.stop_wake(); // wake listening starts again on the new mic
                 }
                 Some("wake") => self.set_wake(msg.get("on").and_then(Value::as_bool) == Some(true)),
+                Some("cloud_stt") => {
+                    self.cloud_stt = msg.get("on").and_then(Value::as_bool) == Some(true);
+                    if !self.cloud_stt { self.pending_cloud_audio = None; }
+                }
                 Some("wake_name") => {
                     let ok = self.wake.set_name(msg.get("word").and_then(Value::as_str));
                     log(if !ok { "wake name refused" } else if self.wake.custom().is_some() { "wake name: custom" } else { "wake name: Siva" });
@@ -892,7 +929,7 @@ impl Voice {
                 }
             }
             Ev::Text { take, text, wake: true, .. } => self.on_wake_text(take, text),
-            Ev::Text { take, text, last, wake: false } => self.on_text(take, text, last),
+            Ev::Text { take, text, last, wake: false, cloud_audio } => self.on_text(take, text, last, cloud_audio),
             Ev::EngineFailed(e) => {
                 self.engine = None;
                 self.engine_error = Some(e);
@@ -1004,6 +1041,14 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cloud_audio_is_pcm_wav_and_base64_is_standard() {
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        let wav = cloud_wav(&[0.0, 0.5, -0.5]).expect("small test WAV");
+        assert!(wav.starts_with("UklGR"), "base64 carries a RIFF/WAVE header");
+    }
     use super::*;
 
     // A Voice with a stand-in engine (the test reads its jobs) and a short WAV in place of the microphone.
@@ -1028,7 +1073,7 @@ mod tests {
         assert_eq!(v.phase, Phase::HandsFree, "the first toggle listens hands-free");
         assert!(v.source.is_some(), "the microphone is on");
         v.on_level(0.5);
-        v.on_text(v.take, "hello there".into(), false);
+        v.on_text(v.take, "hello there".into(), false, None);
         v.toggle();
         assert_eq!(v.phase, Phase::Finishing, "the second toggle ends the take");
         v.toggle();
@@ -1039,7 +1084,7 @@ mod tests {
         let job = jobs.try_recv().expect("a closing read");
         assert!(job.last && job.take == v.take);
         assert!(v.source.is_none(), "the microphone is off");
-        v.on_text(job.take, "hello there friend".into(), true);
+        v.on_text(job.take, "hello there friend".into(), true, None);
         assert_eq!(v.phase, Phase::Idle);
         assert_eq!(v.best, "hello there friend");
         // And it's ready to go again.
@@ -1085,11 +1130,11 @@ mod tests {
         v.toggle();
         v.on_level(0.5);
         v.read_len = RATE as usize * 2;
-        v.on_text(v.take, "turn on the".into(), false);
+        v.on_text(v.take, "turn on the".into(), false, None);
         assert_eq!(v.heard_len, RATE as usize * 2);
         // More sound, but a re-read that only changes punctuation or case isn't new words.
         v.read_len = RATE as usize * 5;
-        v.on_text(v.take, "Turn on the.".into(), false);
+        v.on_text(v.take, "Turn on the.".into(), false, None);
         assert_eq!(v.heard_len, RATE as usize * 2);
         v.voice_at = v.now();
         v.heard_at = v.now();
@@ -1190,20 +1235,20 @@ mod tests {
         assert_eq!(v.phase, Phase::Wake);
         assert!(v.source.is_some(), "the mic is open for the phrase");
         let job = heard_something(&mut v, &jobs);
-        v.handle(Ev::Text { take: job.take, text: "Hey Siva, what time".into(), last: false, wake: true });
+        v.handle(Ev::Text { take: job.take, text: "Hey Siva, what time".into(), last: false, wake: true, cloud_audio: None });
         assert_eq!(v.phase, Phase::HandsFree);
         assert!(v.woke);
         assert_eq!(v.best, "what time");
         assert!(v.source.is_some(), "the same mic carries on into the take");
         // Live reads cover the phrase too; it comes off, also when a later reading of it no longer matches.
-        v.on_text(v.take, "Hey Siva, what time is it".into(), false);
+        v.on_text(v.take, "Hey Siva, what time is it".into(), false, None);
         assert_eq!(v.best, "what time is it");
         v.toggle();
         v.tail_until = Some(0.0);
         v.tick();
         let last = jobs.try_recv().expect("a closing read");
         assert!(last.last && !last.wake);
-        v.on_text(last.take, "Hey Romy's, what time is it?".into(), true);
+        v.on_text(last.take, "Hey Romy's, what time is it?".into(), true, None);
         assert_eq!(v.phase, Phase::Idle);
         assert_eq!(v.best, "what time is it?", "the final text is only the request");
         assert!(!v.woke);
@@ -1221,7 +1266,7 @@ mod tests {
         wake_cmd(&mut v, "wake", true);
         v.tick();
         let job = heard_something(&mut v, &jobs);
-        v.handle(Ev::Text { take: job.take, text: "so I told him hey Siva".into(), last: false, wake: true });
+        v.handle(Ev::Text { take: job.take, text: "so I told him hey Siva".into(), last: false, wake: true, cloud_audio: None });
         assert_eq!(v.phase, Phase::Wake, "not at the start: no take");
         assert!(!v.wake_reading);
         // Once it's quiet, the next thing said gets its own read; meanwhile only the last moment of sound is kept.
@@ -1243,7 +1288,7 @@ mod tests {
         wake_cmd(&mut v, "wake_hold", true);
         assert_eq!(v.phase, Phase::Idle);
         assert!(v.source.is_none(), "the mic is off while Siva answers");
-        v.handle(Ev::Text { take: job.take, text: "Hey Siva".into(), last: false, wake: true });
+        v.handle(Ev::Text { take: job.take, text: "Hey Siva".into(), last: false, wake: true, cloud_audio: None });
         v.tick();
         assert_eq!(v.phase, Phase::Idle, "the read that was under way doesn't wake it");
         wake_cmd(&mut v, "wake_hold", false);

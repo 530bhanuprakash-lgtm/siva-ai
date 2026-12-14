@@ -268,6 +268,11 @@ pub(crate) fn set_esc(app: &AppHandle, label: &str, on: bool) {
 
 fn handle_voice(app: &AppHandle, msg: Value) {
     let mut ui = msg.clone();
+    // Recorded speech is only for the explicitly selected cloud STT request. Never copy it into the overlay/webview.
+    if let Some(obj) = ui.as_object_mut() {
+        let cloud_take = obj.remove("audio").is_some();
+        if cloud_take { obj.remove("text"); }
+    }
     ui["kind"] = json!("voice");
     if msg.get("type").and_then(Value::as_str) == Some("buddy") {
         to_sidekick_buddy(app, &msg);
@@ -319,7 +324,7 @@ fn for_sidecar(msg: &Value) -> Option<Value> {
         // mode: what started a take ("hold", "handsfree", "wake"); the wake word starts a live conversation (live.mjs).
         Some("state") => Some(json!({ "type": "voice_state", "state": msg.get("state"), "mode": msg.get("mode") })),
         // area: the part of the screen marked with the pen while talking (a PNG, its rect and the strokes).
-        Some("final") => Some(json!({ "type": "voice", "text": msg.get("text"), "area": msg.get("area"), "ms": msg.get("ms"), "via": msg.get("via") })),
+        Some("final") => Some(json!({ "type": "voice", "text": msg.get("text"), "take": msg.get("take"), "audio": msg.get("audio"), "area": msg.get("area"), "ms": msg.get("ms"), "via": msg.get("via") })),
         Some("error") => renamed("voice_error"),
         // The speech language the helper settled on: its engine, and whether Apple's servers do the recognising.
         Some("lang") => renamed("voice_lang"),

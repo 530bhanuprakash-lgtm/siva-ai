@@ -62,7 +62,9 @@ export function plain(text) {
 export const speechRequest = (text, { voice = GEMINI_DEFAULT_VOICE, model = GEMINI_MODEL, style = null } = {}) => ({
   model,
   input: [{ type: 'user_input', content: [{ type: 'text', text, ...(style ? { annotations: [{ type: 'speech_metadata', style }] } : {}) }] }],
-  response_format: { type: 'audio' },
+  // Pin the stream to the format understood by the native PCM player. Gemini's
+  // speech stream is raw little-endian PCM, not a WAV container.
+  response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: GEMINI_RATE },
   generation_config: { speech_config: [{ voice }] },
   stream: true,
 });

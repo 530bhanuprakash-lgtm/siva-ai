@@ -26,8 +26,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import {
-  addFact, applySynced, syncSnapshot, DIR as STORE_DIR, repeatLabel, startOfDay, applyFold, approxTokens, archiveFolded, clearFacts, clearFinished, compactTrigger, fitContext, flushWrites, forgetFact, getProject, listProjects, pickProject, saveProject, forgetProject, isSummary, listItems, listFacts, nextDue, pickFacts, planFold,
-  touchFacts, forDisk, forProvider, isUserRequest, loadLatestSession, newSession, openCommitments, pruneSessions, readJson, saveSession, takeDueReminders, updateCommitment, writeJson,
+  addFact, applySynced, syncSnapshot, DIR as STORE_DIR, repeatLabel, startOfDay, applyFold, approxTokens, archiveFolded, clearFacts, clearFinished, compactTrigger, fitContext, flushWrites, forgetFact, updateFact, getProject, listProjects, pickProject, saveProject, forgetProject, isSummary, listItems, listFacts, nextDue, pickFacts, planFold,
+  touchFacts, forDisk, forProvider, isUserRequest, loadLatestSession, listSessions, loadSession, saveActiveSession, renameSession, deleteSession, archiveSession, trashSession, restoreSession, editUserMessage, regenerateLastUserMessage, removeConversationMessage, newSession, openCommitments, readJson, saveSession, takeDueReminders, updateCommitment, writeJson,
 } from './store.mjs';
 import { feedbackOf, foldInput, rateTarget, foldPrompt, lessonInput, lessonPrompt, memoryInput, memoryPrompt, oneShot, parseBrain, parseLesson, parseSkill, shouldLearn, skillInput, skillPrompt, soundsWrong, transcript } from './brain.mjs';
 import { briefNote } from './brief.mjs';
@@ -44,6 +44,7 @@ import { QUESTIONS, openNote, answerTurn, wantsSkip, endsChat, splitTurn, plain,
 import { SpeechText, CueFilter, VOICE_CUES, LISTEN_SECS, listenWait, listensAfter } from './speech.mjs';
 import { LIVE_IDLE, LIVE_WAIT, continuesLive, liveLine, saysGoodbye, wantsLive } from './live.mjs';
 import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
+import { GROQ_DEFAULT_VOICE, GROQ_STT_MODELS, GROQ_TTS_MODEL, GROQ_VOICES, groqAccount, groqTranscribe } from './groq-voice.mjs';
 import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { handoffNote } from './quote.mjs';
 import { DELEGATE_MODES, SUBAGENTS, activeCrew, crewText, delegateNote, findSubagent } from './subagents.mjs';
@@ -56,6 +57,9 @@ import { DEFAULT_VOICE, FISH_CHOICES, FISH_LONG_AFTERS, fishVoiceId } from './fi
 import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_VOICES } from './gemini.mjs';
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { createTradingStore, isTradingBrokerTarget, isTradingIntent, tradingReport } from './trading.mjs';
+import { createGrowwReadClient, requestGrowwAccessToken } from './groww-read.mjs';
+import { askDeepSeek, calculateScenarios, technicalIndicators } from './trading-analysis.mjs';
+import { resolveAppCommand } from './app-commands.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity } from './activity.mjs';
 import { canCircle, canSnap, cleanMics, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
@@ -146,7 +150,8 @@ const DEFAULTS = {
   tradingWeeklyReport: false, tradingMonthlyReport: false, tradingAccuracyReport: false,
   keepReplies: false, // replies, and the card, stay on screen until clicked away or Esc (#213)
   speechLang: 'auto', // the language talking is recognised in (macOS): 'auto' follows the Mac's language list, or a locale like 'ar-SA'
-  tts: 'fish', // which one speaks: 'fish' (Fish Audio), 'gemini' or 'voicestudio' (the VoiceStudio app on this computer)
+  sttProvider: 'parakeet', groqSttModel: GROQ_STT_MODELS[0], groqSttConsent: false, groqSttFallback: false,
+  tts: 'fish', // Fish Audio, Gemini, Groq Orpheus, or local VoiceStudio
   studioSpeak: 'short', // how much VoiceStudio says out loud: 'short', 'medium' or 'full' (it renders slower than real time)
   studioVoices: {}, // look → its VoiceStudio voice (a saved profile id; none: the selected engine's default voice)
   fishModel: FISH_CHOICES[0].id, // Drama 3 (most expressive) or S2.1 Pro (natural pace, cheaper)
@@ -157,6 +162,7 @@ const DEFAULTS = {
   fishVoices: {}, // look → a Fish Audio voice ID the user pasted in Settings (else the look's own, LOOKS)
   geminiVoices: {}, // look → the Gemini voice it speaks in, where picked in the setup guide or the panel (else GEMINI_LOOK_VOICES)
   geminiModel: GEMINI_MODEL, // Flash Lite (quick, cheaper) or Flash (studio quality)
+  groqVoices: {},
   avatarPin: null, // where the user pinned the Siva: {corner, x, y, margin}, or null to follow the cursor
 };
 const LINUX = process.platform === 'linux';
@@ -179,11 +185,14 @@ const TEAM_PROFILES = CHARACTER_REGISTRY.map(({ instruction, ...profile }) => pr
 const lookVoice = () => config.fishVoices?.[config.look] ?? (LOOKS.find(([id]) => id === config.look) ?? LOOKS[0])[2];
 // The look's voice with Gemini and with VoiceStudio: the user's pick for it, else its own default.
 const geminiVoice = () => config.geminiVoices?.[config.look] ?? GEMINI_LOOK_VOICES[config.look] ?? GEMINI_DEFAULT_VOICE;
+const groqVoice = () => config.groqVoices?.[config.look] ?? GROQ_DEFAULT_VOICE;
 const studioVoice = () => config.studioVoices?.[config.look] ?? null;
 const voiceForLook = (look) => tts().id === 'fish'
   ? config.fishVoices?.[look] ?? CHARACTER_BY_ID.get(look)?.voice ?? DEFAULT_VOICE
   : tts().id === 'gemini'
     ? config.geminiVoices?.[look] ?? GEMINI_LOOK_VOICES[look] ?? GEMINI_DEFAULT_VOICE
+    : tts().id === 'groq'
+      ? config.groqVoices?.[look] ?? GROQ_DEFAULT_VOICE
     : config.studioVoices?.[look] ?? null;
 // The IDs remain stable for saved settings; display names and personality live in characters.json.
 const nameOfLook = (look) => (LOOKS.find(([id]) => id === look) ?? LOOKS[0])[1];
@@ -229,13 +238,15 @@ const saveConfig = () => writeJson(CONFIG_PATH, savedConfig(), { backup: true })
 const TTS = {
   fish: { id: 'fish', name: 'Fish Audio', secret: 'fish-audio', site: 'fish.audio' },
   gemini: { id: 'gemini', name: 'Gemini', secret: 'gemini-tts', site: 'aistudio.google.com' },
+  groq: { id: 'groq', name: 'Groq Cloud', secret: 'groq-voice', site: 'console.groq.com' },
   // On this computer: no key, never falls back to a paid service when it isn't running.
   voicestudio: { id: 'voicestudio', name: 'VoiceStudio', local: true },
 };
 const tts = () => TTS[config.tts] ?? TTS.fish;
 // Which have a key to speak with: 'own' (saved for the voice), 'shared' (Gemini only: the AI's Gemini key, from the
 // Model page, when no key was saved just for the voice) or false. For the one in use, speech.on says.
-const ttsKeys = { fish: false, gemini: false };
+const ttsKeys = { fish: false, gemini: false, groq: false };
+const groqVoiceState = { status: 'disconnected', message: '' };
 const hasVoiceKey = (id) => (id === tts().id ? speech.on : !!ttsKeys[id]);
 // The key the AI uses for Gemini, if it's an API key (the same Google AI Studio key speaks too).
 const brainGeminiKey = () => auth.resolveApiKey('gemini').then((c) => c?.accessToken || null).catch(() => null);
@@ -251,6 +262,143 @@ async function voiceKey(id) {
 const secrets = createSecrets({ hands: process.env.SIVA_HANDS || '', dataDir: DATA_DIR });
 const trading = createTradingStore({ file: path.join(DATA_DIR, 'trading.enc'), secrets });
 let tradingReady = false, tradingProblem = null, tradingDeleteArmed = false;
+const GROWW_ACCESS = 'groww-access-token', GROWW_API_KEY = 'groww-api-key', GROWW_API_SECRET = 'groww-api-secret', GROWW_EXPIRY = 'groww-token-expiry';
+const growwState = { status: 'not_connected', hasAccessToken: false, hasApiCredentials: false, expiresAt: null, lastTestAt: null, message: '', profile: null, margin: null, holdings: [], refreshedAt: null };
+let latestTradingAnalysis = null;
+const growwClient = (token) => createGrowwReadClient({ accessToken: token });
+const growwStatusText = () => growwState.status === 'connected' ? 'Connected' : growwState.status === 'expired' ? 'Access token expired or rejected' : growwState.status === 'saved_unverified' ? 'Credentials saved; test connection' : 'Not connected';
+const growwExpiryForDirectToken = (now = Date.now()) => {
+  const ist = new Date(now + 330 * 60_000), expiryIst = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), 6) - 330 * 60_000;
+  return expiryIst > now ? expiryIst : expiryIst + 86_400_000;
+};
+const growwSummary = () => ({ status: growwState.status, statusText: growwStatusText(), hasAccessToken: growwState.hasAccessToken, hasApiCredentials: growwState.hasApiCredentials, expiresAt: growwState.expiresAt, lastTestAt: growwState.lastTestAt, message: growwState.message, profile: growwState.profile, margin: growwState.margin, holdings: growwState.holdings, refreshedAt: growwState.refreshedAt, analysis: latestTradingAnalysis });
+const growwSafeError = (error) => String(error?.message ?? error ?? 'Groww request failed.').replace(/(?:Bearer\s+)?[A-Za-z0-9_-]{32,}/g, '[redacted]').slice(0, 260);
+async function readGrowwSecrets() {
+  const [token, apiKey, apiSecret, expiry] = await Promise.all([secrets.get(GROWW_ACCESS), secrets.get(GROWW_API_KEY), secrets.get(GROWW_API_SECRET), secrets.get(GROWW_EXPIRY)]);
+  growwState.hasAccessToken = !!token; growwState.hasApiCredentials = !!(apiKey && apiSecret);
+  growwState.expiresAt = expiry && Number.isFinite(Number(expiry)) ? Number(expiry) : null;
+  if (token && growwState.expiresAt != null && growwState.expiresAt <= Date.now()) growwState.status = 'expired';
+  else if (token && growwState.status !== 'connected') growwState.status = 'saved_unverified';
+  else if (!token) growwState.status = 'not_connected';
+  return { token, apiKey, apiSecret };
+}
+async function connectGroww(input = {}) {
+  const accessToken = String(input.accessToken ?? '').trim();
+  const apiKey = String(input.apiKey ?? '').trim(), apiSecret = String(input.apiSecret ?? '').trim();
+  if (!accessToken && (!!apiKey !== !!apiSecret)) throw new Error('Enter both the Groww API key and API secret, or enter an access token.');
+  let credentials;
+  if (accessToken) credentials = { accessToken, expiresAt: growwExpiryForDirectToken() };
+  else if (apiKey && apiSecret) credentials = await requestGrowwAccessToken({ apiKey, apiSecret });
+  else {
+    const saved = await readGrowwSecrets();
+    if (saved.apiKey && saved.apiSecret) credentials = await requestGrowwAccessToken({ apiKey: saved.apiKey, apiSecret: saved.apiSecret });
+    else if (saved.token) credentials = { accessToken: saved.token, expiresAt: growwState.expiresAt };
+    else throw new Error('Enter a Groww access token, or both API key and API secret.');
+  }
+  const profile = await growwClient(credentials.accessToken).profile();
+  const expiry = credentials.expiresAt == null ? '' : String(credentials.expiresAt);
+  // Store only after Groww accepts the credential. All secrets go through the existing OS-protected store.
+  if (apiKey && apiSecret) { await secrets.set(GROWW_API_KEY, apiKey); await secrets.set(GROWW_API_SECRET, apiSecret); }
+  await secrets.set(GROWW_ACCESS, credentials.accessToken);
+  await secrets.set(GROWW_EXPIRY, expiry);
+  growwState.status = 'connected'; growwState.hasAccessToken = true; growwState.hasApiCredentials = !!(apiKey && apiSecret) || growwState.hasApiCredentials;
+  growwState.expiresAt = credentials.expiresAt; growwState.lastTestAt = Date.now(); growwState.message = credentials.expiresAt == null ? 'Connected; Groww did not provide an expiry timestamp, so validity will be checked on each request.' : 'Groww connection verified.';
+  growwState.profile = { nseEnabled: profile.nse_enabled === true, bseEnabled: profile.bse_enabled === true, activeSegments: Array.isArray(profile.active_segments) ? profile.active_segments.filter((x) => ['CASH', 'FNO'].includes(x)) : [] };
+  return growwSummary();
+}
+async function testGrowwConnection() {
+  const saved = await readGrowwSecrets();
+  let token = saved.token, expiry = growwState.expiresAt;
+  if ((!token || (expiry != null && expiry <= Date.now())) && saved.apiKey && saved.apiSecret) {
+    const refreshed = await requestGrowwAccessToken({ apiKey: saved.apiKey, apiSecret: saved.apiSecret }); token = refreshed.accessToken; expiry = refreshed.expiresAt;
+    await secrets.set(GROWW_ACCESS, token); await secrets.set(GROWW_EXPIRY, expiry == null ? '' : String(expiry));
+  }
+  if (!token) throw new Error('Connect Groww first. Direct access tokens expire daily at 6:00 AM IST; API key/secret token generation can require daily approval in Groww.');
+  const profile = await growwClient(token).profile();
+  growwState.status = 'connected'; growwState.hasAccessToken = true; growwState.expiresAt = expiry; growwState.lastTestAt = Date.now(); growwState.message = 'Groww connection verified.';
+  growwState.profile = { nseEnabled: profile.nse_enabled === true, bseEnabled: profile.bse_enabled === true, activeSegments: Array.isArray(profile.active_segments) ? profile.active_segments.filter((x) => ['CASH', 'FNO'].includes(x)) : [] };
+  return growwSummary();
+}
+async function disconnectGroww() {
+  await Promise.all([GROWW_ACCESS, GROWW_API_KEY, GROWW_API_SECRET, GROWW_EXPIRY].map((k) => secrets.delete(k)));
+  Object.assign(growwState, { status: 'not_connected', hasAccessToken: false, hasApiCredentials: false, expiresAt: null, lastTestAt: null, message: 'Groww credentials removed from SIVA.', profile: null, margin: null, holdings: [], refreshedAt: null });
+  return growwSummary();
+}
+async function refreshGrowwAccount() {
+  const saved = await readGrowwSecrets();
+  if (!saved.token) throw new Error('Connect Groww before refreshing account data.');
+  const client = growwClient(saved.token);
+  const [margin, portfolio] = await Promise.all([client.margin(), client.holdings()]);
+  growwState.margin = { clearCash: Number.isFinite(Number(margin.clear_cash)) ? Number(margin.clear_cash) : null, netMarginUsed: Number.isFinite(Number(margin.net_margin_used)) ? Number(margin.net_margin_used) : null, collateralAvailable: Number.isFinite(Number(margin.collateral_available)) ? Number(margin.collateral_available) : null, brokerageAndCharges: Number.isFinite(Number(margin.brokerage_and_charges)) ? Number(margin.brokerage_and_charges) : null, equity: margin.equity_margin_details ?? null, fno: margin.fno_margin_details ?? null };
+  growwState.holdings = Array.isArray(portfolio.holdings) ? portfolio.holdings.map((x) => ({ symbol: String(x.trading_symbol ?? '').slice(0, 40), quantity: Number(x.quantity) || 0, averagePrice: Number(x.average_price) || 0 })) : [];
+  growwState.refreshedAt = Date.now();
+  return growwSummary();
+}
+const istApiTime = (date) => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+  const v = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  return `${v.year}-${v.month}-${v.day} ${v.hour}:${v.minute}:${v.second}`;
+};
+async function runTradingAnalysis({ symbol, exchange = 'NSE', balance = null } = {}) {
+  const saved = await readGrowwSecrets();
+  if (!saved.token || (growwState.expiresAt != null && growwState.expiresAt <= Date.now())) throw new Error('A current Groww access token is required. Test the connection or replace the expired token first.');
+  const clean = String(symbol ?? '').trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9&._-]{0,39}$/.test(clean) || !['NSE', 'BSE'].includes(exchange)) throw new Error('Enter a valid NSE/BSE exchange symbol.');
+  const client = growwClient(saved.token), now = new Date(), from = new Date(now.getTime() - 180 * 86_400_000);
+  const prefs = tradingReady ? trading.summary().preferences : {};
+  const configuredFunds = balance != null ? Number(balance) : prefs.manualAvailableFunds;
+  const [quote, history, currentMargin] = await Promise.all([
+    client.quote({ exchange, segment: 'CASH', symbol: clean }),
+    client.candles({ exchange, segment: 'CASH', growwSymbol: `${exchange}-${clean}`, startTime: istApiTime(from), endTime: istApiTime(now), interval: '1day' }),
+    Number.isFinite(configuredFunds) && configuredFunds >= 0 ? Promise.resolve(null) : client.margin(),
+  ]);
+  const price = Number(quote.last_price ?? quote.ltp ?? quote.price);
+  if (!Number.isFinite(price) || price <= 0) throw new Error('Groww did not return a valid current price for that symbol.');
+  const timestampRaw = Number(quote.last_trade_time);
+  const timestamp = Number.isFinite(timestampRaw) ? (timestampRaw < 1e12 ? timestampRaw * 1000 : timestampRaw) : null;
+  const candleData = history?.candles;
+  if (!Array.isArray(candleData) || candleData.length < 2) throw new Error('Groww returned too few historical candles; no analysis was generated.');
+  const { indicators } = technicalIndicators(candleData);
+  indicators.currentPrice = price;
+  if (currentMargin) growwState.margin = { clearCash: Number.isFinite(Number(currentMargin.clear_cash)) ? Number(currentMargin.clear_cash) : null, netMarginUsed: Number.isFinite(Number(currentMargin.net_margin_used)) ? Number(currentMargin.net_margin_used) : null, collateralAvailable: Number.isFinite(Number(currentMargin.collateral_available)) ? Number(currentMargin.collateral_available) : null, brokerageAndCharges: Number.isFinite(Number(currentMargin.brokerage_and_charges)) ? Number(currentMargin.brokerage_and_charges) : null, equity: currentMargin.equity_margin_details ?? null, fno: currentMargin.fno_margin_details ?? null };
+  const manual = configuredFunds;
+  const funds = Number.isFinite(manual) && manual >= 0 ? { value: manual, source: 'manual' } : growwState.margin?.clearCash != null ? { value: growwState.margin.clearCash, source: 'Groww clear cash' } : null;
+  const scenarios = calculateScenarios(indicators, { availableFunds: funds?.value ?? null });
+  const model = getDefaultModel('deepseek')?.id;
+  const creds = await credsFor('deepseek', model);
+  if (!creds?.accessToken) throw new Error('Connect DeepSeek in Model settings. SIVA never routes trading analysis to another model.');
+  const marketSnapshot = { source: 'Groww Trading API', exchange, segment: 'CASH', symbol: clean, quoteTimestamp: timestamp, quoteTimestampStatus: timestamp == null ? 'unavailable in quote response' : Date.now() - timestamp > 15 * 60_000 ? 'stale (>15 minutes)' : 'recent', indicators, scenarios, fundsSource: funds?.source ?? 'unavailable' };
+  const interpretation = await askDeepSeek({ apiKey: creds.accessToken, model, snapshot: marketSnapshot });
+  latestTradingAnalysis = { ...marketSnapshot, interpretation, analyzedAt: Date.now(), funds: funds ? { source: funds.source, available: funds.value } : null };
+  if (tradingReady) await trading.recordAnalysis({ provider: 'deepseek', symbol: clean, analysis: interpretation, marketData: marketSnapshot, prediction: 'Scenario analysis only; no buy/sell signal or verified prediction.' });
+  return latestTradingAnalysis;
+}
+async function handleTradingRequest(text, byVoice = false) {
+  if (config.tradingMarketAnalysis !== true) {
+    const message = 'Market analysis is off. Turn on DeepSeek-only market analysis in Settings > Trading first. This does not enable order placement.';
+    panelNote(message); if (byVoice) say(message, 'concerned'); return;
+  }
+  if (/\b(?:available\s+)?(?:balance|funds|margin)\b/i.test(text) && !/\b(?:analy[sz]|stock|ticker|symbol)\b/i.test(text)) {
+    const data = await refreshGrowwAccount(); panel();
+    const cash = data.margin?.clearCash;
+    const message = cash == null ? 'Groww connected, but its margin response did not include clear cash. I did not substitute collateral or leveraged margin.' : `Groww reports ₹${cash.toFixed(2)} clear cash. This is not the same as collateral or leveraged buying power.`;
+    panelNote(message); if (byVoice) say(message, 'happy'); return;
+  }
+  const terms = String(text).match(/[A-Za-z][A-Za-z0-9&._-]{1,39}/g)?.map((x) => x.toUpperCase()) ?? [];
+  const skip = new Set(['SIVA', 'SHIVA', 'JARVIS', 'GROWW', 'ANALYZE', 'ANALYSE', 'ANALYSIS', 'CHECK', 'SHOW', 'FIND', 'SCREEN', 'COMPARE', 'OPEN', 'STOCK', 'SHARE', 'SHARES', 'TICKER', 'SYMBOL', 'MARKET', 'TODAY', 'TODAYS', 'INDIA', 'WITHIN', 'BALANCE', 'AVAILABLE', 'FUNDS', 'MARGIN', 'TRADING', 'TRADE', 'OPPORTUNITY', 'OPPORTUNITIES', 'RISK', 'EXPLAIN', 'POSSIBLE', 'PROFIT', 'LOSS', 'PRICE', 'SUPPORT', 'RESISTANCE', 'CHART', 'FOR', 'THE', 'THIS', 'THAT', 'AND', 'MY', 'ME', 'ON', 'OF', 'IN', 'IT', 'WHAT', 'IS', 'CAN', 'YOU', 'PLEASE']);
+  const marketOnly = /\b(?:today'?s?\s+market|market\s+(?:today|overview|conditions?)|indices|nifty)\b/i.test(text);
+  let symbol = marketOnly ? (terms.includes('SENSEX') ? 'SENSEX' : 'NIFTY') : terms.find((x) => !skip.has(x));
+  if (!symbol && /\b(?:opportunit(?:y|ies)|screen)\b/i.test(text) && tradingReady) symbol = trading.summary().preferences.watchlist?.[0] ?? null;
+  if (!symbol) {
+    const message = 'Tell me the NSE/BSE symbol to analyze, or add symbols to your Trading watchlist. I won’t guess a company or invent a Groww chart URL.';
+    panelNote(message); if (byVoice) say(message, 'concerned'); return;
+  }
+  const result = await runTradingAnalysis({ symbol });
+  panel();
+  const time = result.quoteTimestamp == null ? 'quote timestamp unavailable' : result.quoteTimestampStatus === 'stale (>15 minutes)' ? `quote is stale as of ${new Date(result.quoteTimestamp).toLocaleString()}` : `quote time ${new Date(result.quoteTimestamp).toLocaleString()}`;
+  const message = `${result.exchange} ${result.symbol} at ₹${result.indicators.currentPrice.toFixed(2)} from Groww; ${time}. ${result.interpretation}`;
+  panelNote(message); if (byVoice) say(message, 'thoughtful');
+}
 let voiceProblemAt = 0;
 // Beats made on this computer (a Gemini voice's, or a Fish voice the app doesn't ship) are kept, so each voice
 // and model's are only made once.
@@ -288,6 +436,7 @@ function aimSpeaker(id) {
   speech.setStudioSpeak?.(config.studioSpeak); // how much VoiceStudio says out loud
   if (TTS[id]?.local) speech.setLocalVoice(studioVoice());
   else if (id === 'gemini') { speech.setVoice(geminiVoice()); speech.setModel(config.geminiModel); }
+  else if (id === 'groq') { speech.setVoice(groqVoice()); speech.setModel(GROQ_TTS_MODEL); }
   else { speech.setVoice(lookVoice()); speech.setModel(config.fishModel); speech.setLong(fishLong()); }
 }
 // The same, with its key: the one given, else the saved one.
@@ -307,7 +456,7 @@ const voiceKeysLoaded = retryLoad(async () => {
     ttsKeys[t.id] = kind;
     if (k && t === tts() && !speech.on) speech.setKey(k);
   }
-  menu();
+  voiceConfig(); menu(); panel();
 }, { onError: (e) => console.error('voice key', e.message) });
 
 // ---------- shortcuts ----------
@@ -991,7 +1140,7 @@ let agentStale = false;
 let session = null;
 // The last conversation: it carries on until New conversation (old turns are folded into a summary, not cut off).
 // Requests (and reminders due at launch) wait for it, so they continue it instead of starting a new one.
-const resumed = loadLatestSession().then((s) => { if (s && !session) session = s; }).catch((e) => console.error('resume', e));
+const resumed = loadLatestSession().then((s) => { if (s && !session) { session = s; return saveActiveSession(s.id); } }).catch((e) => console.error('resume', e));
 const BUDGET_CAP = 120_000;
 // Tokens per request: kept tight for a quick reply out loud. The ChatGPT plan has its own windows (accountId).
 let credsAccountId;
@@ -1108,8 +1257,15 @@ let credsBaseUrl;
 let queued = 0;
 function enqueue(text, { interrupt = false, image = null, note = '', byVoice = false, listenAfter = false, news = null } = {}) {
   if (isTradingIntent(text) || (image && isTradingBrokerTarget(frontNow))) {
-    const message = 'I can’t provide trading analysis or buy/sell plans yet. This SIVA build has no verified market-data source or DeepSeek-only trading workflow. I have not placed or prepared an order.';
-    panelNote(message, true); say(message, 'concerned');
+    if (image && isTradingBrokerTarget(frontNow)) {
+      const message = 'I can’t inspect or interact with Groww through desktop automation. Use Settings > Trading to connect its read-only API for analysis. No order was sent.';
+      panelNote(message, true); say(message, 'concerned');
+    } else handleTradingRequest(text, byVoice).catch((e) => {
+      const message = growwSafeError(e);
+      growwState.message = message;
+      if (/HTTP 401|HTTP 403|token|authori[sz]/i.test(message)) growwState.status = 'expired';
+      panel(); panelNote(message, true); say(`I couldn't complete that Groww analysis. ${message}`, 'concerned');
+    });
     return Promise.resolve(false);
   }
   if (interrupt && busy) interruptQuietly('new request');
@@ -1214,9 +1370,19 @@ const withoutLive = (msgs) => msgs.map((m) => {
 });
 const syncSession = () => {
   if (!session || !agent) return;
-  session.messages = forDisk(withoutLive(agent.getMessages()));
+  const previousCount = session.messages?.length ?? 0, messages = forDisk(withoutLive(agent.getMessages()));
+  const times = Array.isArray(session.messageTimes) ? session.messageTimes : [];
+  session.messageTimes = messages.map((_, i) => times[i] ?? (i >= previousCount ? session.pendingAt ?? Date.now() : null));
+  delete session.pendingAt;
+  session.messages = messages;
   session.lastActiveAt = Date.now();
-  if (pendingFold?.session === session) applyPendingFold(); else saveSession(session);
+  const current = session;
+  const saved = pendingFold?.session === session ? applyPendingFold() : saveSession(session);
+  Promise.resolve(saved).then(() => saveActiveSession(current.id)).catch((e) => {
+    console.error('chat persistence failed', e?.message ?? 'error');
+    if (session === current) panelNote('This conversation could not be saved. Check disk space and permissions; your in-memory chat is still open.', true);
+  });
+  panel();
 };
 
 // ---------- folding old turns (compaction) ----------
@@ -1252,12 +1418,13 @@ function maybeCompact() {
 function applyPendingFold() {
   const f = pendingFold; pendingFold = null;
   const s = f.session, next = applyFold(s.messages, f.plan, f.summary);
-  if (!next) { logLine('compact_dropped', { session: s.id, why: 'history changed' }); saveSession(s); return; }
+  if (!next) { logLine('compact_dropped', { session: s.id, why: 'history changed' }); return saveSession(s); }
   archiveFolded(s.id, s.messages.slice(f.plan.start, f.plan.end)).catch((e) => console.error('[store] archive failed', e.message));
-  s.messages = next;
-  saveSession(s);
+  s.messages = next; s.messageTimes = next.map(() => null);
+  const saved = saveSession(s);
   agent = null; lastInput = null; // rebuilt from the folded history; Claude Code is re-seeded (its resume no longer matches)
   logLine('compacted', { session: s.id, model: f.model, ms: f.ms, folded: f.plan.end - f.plan.start, foldTokens: f.plan.tokens, keptMessages: next.length - 1, facts: f.facts });
+  return saved;
 }
 
 // ---------- the memory pass ----------
@@ -1387,7 +1554,8 @@ async function lessonPass(r, correction) {
 /** Starts a clean conversation; the one ending gets a memory pass (`why` names it in the log). */
 function freshSession(why) {
   const old = session;
-  session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pendingFold = null; lastInput = null; quizDone = null; lastRequest = null; pruneSessions();
+  session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pendingFold = null; lastInput = null; quizDone = null; lastRequest = null; panel();
+  if (why === 'new') saveSession(session).then(() => saveActiveSession(session.id)).catch((e) => { console.error('chat save failed', e?.message ?? 'error'); panelNote('The new conversation could not be saved. Check disk space and permissions.', true); });
   return why && old?.messages.length ? memoryPass(old, why) : Promise.resolve([]);
 }
 
@@ -1487,7 +1655,7 @@ async function readyAgent() {
     }
     await measureLocal(config.model);
   }
-  if (!session) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; pruneSessions(); }
+  if (!session) { session = newSession(config.provider, config.model); liveBlocks.clear(); agent = null; }
   if (agentStale && agent) { agent = null; }
   agentStale = false;
   let cc;
@@ -1569,13 +1737,14 @@ const stir = desk.stir;
 // news: the agent ids this system turn passes on.
 const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro;
 async function prompt(text, image = null, note = '', byVoice = false, news = null, listenAfter = false) {
+  if (session && !intro && !String(text).startsWith('(System')) session.pendingAt = Date.now();
   // What they said, word for word, for the handoffs below (a heavy model, a background agent). System lines aren't theirs.
   turnWords = news || intro || String(text).startsWith('(') ? '' : String(text);
   nextMessageLearn(turnWords);
   skillsUsed.clear();
   // Retrying after a usage limit: the unanswered message is dropped from the conversation, and the next model is told.
   const retrying = retryInfo?.text === text ? retryInfo : null, retryCount = retrying?.count ?? 0;
-  if (retrying) { retryInfo = retrying; if (session?.messages?.at(-1)?.role === 'user') session.messages.pop(); agent = null; }
+  if (retrying) { retryInfo = retrying; if (session?.messages?.at(-1)?.role === 'user') { session.messages.pop(); session.messageTimes?.pop(); } agent = null; }
   const handoff = routeForTurn(turnWords || '(system)');
   if (retrying) retryInfo = null;
   const notReady = await readyAgent();
@@ -2074,12 +2243,25 @@ function setGeminiVoice(v) {
   if (tts().id === 'gemini' && VOICE_ON()) speakLine('This is how I sound.');
 }
 
+function setGroqVoice(v) {
+  if (!GROQ_VOICES.includes(v) || v === groqVoice()) return;
+  config.groqVoices = { ...config.groqVoices, [config.look]: v }; saveConfig();
+  if (tts().id === 'groq') speech.setVoice(v);
+  menu(); if (onboarding) obState();
+  if (tts().id === 'groq' && VOICE_ON()) speakLine('This is my Groq Orpheus voice.');
+}
+
 async function removeVoiceKey(id = tts().id) {
   const t = TTS[id];
   if (!t) return;
   try { await secrets.delete(t.secret); } catch { return say(`I couldn't remove the key${MAC ? ' from your Keychain' : LINUX ? ' from your keyring' : ''}. Try again in a moment.`, 'concerned'); }
   if (config[`${id}KeySaved`]) { config[`${id}KeySaved`] = false; saveConfig(); }
   ttsKeys[id] = false;
+  if (id === 'groq') {
+    groqVoiceState.status = 'disconnected'; groqVoiceState.message = 'Groq key removed.';
+    if (config.sttProvider === 'groq') config.sttProvider = 'parakeet';
+    config.groqSttConsent = false; saveConfig(); voiceConfig();
+  }
   const used = t === tts();
   if (used) { speech.stop(); await useTts(id); } // Gemini falls back to the AI's Gemini key, if there is one
   else ttsKeys[id] = (await voiceKey(id).catch(() => [null, false]))[1];
@@ -2106,7 +2288,7 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
     return say(a.reason === 'key' ? `That key didn't work. Copy it again from ${t.site} and retry.` : `I couldn't reach ${t.name}. Check the connection and try again.`, 'concerned');
   }
   // Gemini's account check passes for keys it then won't speak with (a region it refuses, say): try a word first.
-  const tried = t.id === 'gemini' ? await speech.probe() : { ok: true };
+  const tried = t.id === 'gemini' || t.id === 'groq' ? await speech.probe() : { ok: true };
   if (!tried.ok && tried.status >= 400 && tried.status < 500 && tried.status !== 429) {
     await useTts(was);
     return say(`${t.name} took that key but won't speak with it: ${voiceWhy(tried.message)}.`, 'concerned');
@@ -2126,6 +2308,42 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
   if (!tried.ok) return say(`${t.name} key saved, but it won't speak yet: ${voiceWhy(tried.message)}. Replies are text until it does.`, 'concerned');
   note?.(`${t.name} key saved. Voice is on.`);
   speakLine(speech.model.endsWith('-free') ? "Voice is on, on Fish Audio's free model since the account has no credit." : 'Voice is on. This is how I sound.');
+}
+
+async function saveGroqVoiceKey(given, note = panelNote) {
+  const key = String(given ?? '').trim();
+  if (!/^[\x21-\x7e]{20,512}$/.test(key)) { note('Enter a valid Groq API key.', true); return false; }
+  groqVoiceState.status = 'checking'; groqVoiceState.message = 'Testing Groq API access…'; panel();
+  const status = await groqAccount(key);
+  if (!status.ok) {
+    groqVoiceState.status = status.reason === 'key' ? 'error' : 'disconnected';
+    groqVoiceState.message = status.message || (status.reason === 'key' ? 'Groq rejected this API key.' : 'Could not reach Groq.');
+    panel(); note(groqVoiceState.message, true); return false;
+  }
+  try { await secrets.set(TTS.groq.secret, key); }
+  catch (e) {
+    groqVoiceState.status = 'error'; groqVoiceState.message = `Could not save the key in ${KEY_STORE || 'the protected credential store'}.`;
+    panel(); note(groqVoiceState.message, true); return false;
+  }
+  config.groqKeySaved = true; saveConfig(); ttsKeys.groq = 'own';
+  groqVoiceState.status = 'connected'; groqVoiceState.message = 'Groq API key verified and saved in protected credential storage.';
+  if (speech.provider === 'groq') speech.setKey(key);
+  voiceConfig(); menu(); panel(); note('Groq API key verified and saved securely.');
+  return true;
+}
+
+async function testGroqConnection() {
+  try {
+    const [key] = await voiceKey('groq');
+    if (!key) throw new Error('Add a Groq API key in Speaking settings first.');
+    const result = await groqAccount(key);
+    if (!result.ok) throw new Error(result.message || (result.reason === 'key' ? 'Groq rejected the saved API key.' : 'Could not reach Groq.'));
+    groqVoiceState.status = 'connected'; groqVoiceState.message = 'Groq API connection verified.';
+    panel(); panelNote(groqVoiceState.message); return true;
+  } catch (e) {
+    groqVoiceState.status = 'error'; groqVoiceState.message = String(e?.message ?? e).slice(0, 240);
+    panel(); panelNote(groqVoiceState.message, true); return false;
+  }
 }
 
 // ---------- updates ----------
@@ -2427,6 +2645,14 @@ function panel() {
 let panelTab = null, panelMtab = null;
 function openPanel(tab, mtab = null) { panelTab = tab; panelMtab = mtab; send({ type: 'panel_show' }); if (panelOpen) panel(); }
 const panelNote = (text, bad = false, p = null) => panelOpen && send({ type: 'panel', msg: { kind: 'note', text, bad, ...(p ? linked(p) : {}) } });
+function panelChatMessages(s) {
+  if (!s || s.kind === 'intro') return [];
+  return (s.messages ?? []).flatMap((m, index) => {
+    if (!['user', 'assistant'].includes(m.role)) return [];
+    const text = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.filter((p) => p?.type === 'text').map((p) => p.text ?? '').join('') : '';
+    return text.trim() ? [{ index, role: m.role, text: text.slice(0, 12000), at: s.messageTimes?.[index] ?? m.at ?? null }] : [];
+  }).slice(-100);
+}
 function panelState() {
   // The Model page's model is the user's default, never the one a heavy job is borrowing (that's hybrid.active).
   const mine = userDefault(config, routed, defaultPick), current = getModel(mine.model);
@@ -2442,6 +2668,7 @@ function panelState() {
     wayland: WAYLAND, bind: HOTKEYS_OK ? null : BIND,
     status: busy ? { state: 'busy', text: doing ?? 'Thinking' } : loggingIn ? { state: 'busy', text: loginStatus || `Signing in to ${PROVIDER_LABELS[loggingIn]}` } : current ? { state: 'ready', text: 'Ready' } : { state: 'off', text: 'Not signed in' },
     busy, canNew: !busy && !!session?.messages.length,
+    chat: { activeId: session?.kind === 'intro' ? null : session?.id ?? null, title: session?.title ?? null, sessions: listSessions(), messages: panelChatMessages(session) },
     work: {
       agents: agents.list().slice().sort((a, b) => (b.started ?? 0) - (a.started ?? 0)).map((a) => ({
         id: a.id, title: a.title, type: a.type, specialist: a.subLabel ?? null, state: a.state, step: a.step ?? '', started: a.started ?? null, ended: a.ended ?? null,
@@ -2454,6 +2681,7 @@ function panelState() {
     screenAccess: config.screenAccess !== false && !config.emergencyStopped, memoryEnabled: config.memoryEnabled !== false, backgroundAgents: config.backgroundAgents !== false && !config.emergencyStopped, emergencyStopped: !!config.emergencyStopped,
     trading: {
       ready: tradingReady, problem: tradingProblem, data: ledger,
+      groww: growwSummary(),
       reports: ledger ? {
         daily: tradingReport(ledger.transactions, { from: dayStart, to: now.getTime() }),
         weekly: tradingReport(ledger.transactions, { from: weekStart, to: now.getTime() }),
@@ -2508,13 +2736,15 @@ function panelState() {
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${fmtWhen(c.due)}${c.repeat ? ` · repeats ${repeatLabel(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? 'classic', looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(), team: TEAM_PROFILES,
     size: sizeNow(), sizes: SIZES,
-    replies: VOICE_ON() ? 'voice' : 'text', keepReplies: !!config.keepReplies, tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
+    replies: VOICE_ON() ? 'voice' : 'text', keepReplies: !!config.keepReplies, tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'), groqKey: hasVoiceKey('groq'),
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishLongModel: config.fishLongModel, fishLongAfter: config.fishLongAfter, fishLongAfters: FISH_LONG_AFTERS, fishLongApp: !!config.fishLongApp, fishVoice: config.fishVoices?.[config.look] ?? null, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
+    groqVoice: groqVoice(), groqVoices: GROQ_VOICES.map((x) => ({ id: x, name: x[0].toUpperCase() + x.slice(1) })), groqVoiceStatus: groqVoiceState.status, groqVoiceMessage: groqVoiceState.message,
+    groqSttModel: GROQ_STT_MODELS.includes(config.groqSttModel) ? config.groqSttModel : GROQ_STT_MODELS[0], groqSttModels: GROQ_STT_MODELS,
     studio: tts().local ? studioState() : null,
     voice: VOICE_OK ? {
-      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, liveVoice: !!config.liveVoice, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
+      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, sttProvider: config.sttProvider === 'groq' ? 'groq' : 'parakeet', groqSttAvailable: !MAC, groqSttConsent: config.groqSttConsent === true, groqSttFallback: config.groqSttFallback === true, groqKey: ttsKeys.groq === 'own', groqSttModel: GROQ_STT_MODELS.includes(config.groqSttModel) ? config.groqSttModel : GROQ_STT_MODELS[0], mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, liveVoice: !!config.liveVoice, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
@@ -2534,7 +2764,7 @@ const SPEECH_LANGS = ['auto', 'en-US', 'ar-SA', 'he-IL', 'es-ES', 'fr-FR', 'de-D
 const speechLangId = () => (SPEECH_LANGS.includes(config.speechLang) ? config.speechLang : 'auto');
 let langInfo = null; // what the voice helper settled on for it: { id, engine, online }
 const voiceConfig = () => {
-  send({ type: 'voice_config', enabled: VOICE_OK && config.voice && voiceReady(), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', lang: MAC ? speechLangId() : 'auto', ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
+  send({ type: 'voice_config', enabled: VOICE_OK && config.voice && voiceReady(), cloudStt: !MAC && !onboarding && config.sttProvider === 'groq' && config.groqSttConsent === true && !!ttsKeys.groq, mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', lang: MAC ? speechLangId() : 'auto', ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
   // The native listening pill beside the cursor stays hidden while the notch capsule is where I appear.
   send({ type: 'pill', on: notchMode() === 'off' });
 };
@@ -2578,6 +2808,28 @@ const PRIVACY = { microphone: 'Privacy_Microphone', speech: 'Privacy_SpeechRecog
 // The mics the voice helper last listed (asked whenever the panel opens), and the pick sent to it ('' is automatic).
 let mics = { list: [], auto: '' };
 const micPick = () => send({ type: 'voice_mic', id: config.mic ?? '' });
+const handledVoiceTakes = new Set();
+function handleVoiceFinal(m, text = m.text) {
+  if (typeof text !== 'string' || !text.trim()) return;
+  // Key release to the words arriving (mic tail and the recogniser finishing), without recording private text.
+  if (typeof m.ms === 'number') logLine('voice_final', { ms: m.ms, via: config.sttProvider === 'groq' ? 'groq-whisper' : String(m.via ?? ''), chars: text.trim().length });
+  live.heard = true; live.waiting = false;
+  if (!live.on && wantsLive(text)) startLive('asked');
+  else if (live.on && saysGoodbye(text)) live.ending = true;
+  const appCommand = resolveAppCommand(text.trim());
+  if (appCommand.ambiguous.length > 1) {
+    const question = `I heard more than one possible application: ${appCommand.ambiguous.join(' or ')}. Which one should I open?`;
+    panelNote(question); say(question, 'concerned'); return;
+  }
+  if (appCommand.corrected) logLine('voice_app_name_corrected', { app: appCommand.app });
+  onSpoken(appCommand.text, m.area);
+}
+async function transcribeGroqFinal(m) {
+  const key = (await voiceKey('groq'))[0];
+  if (!key) throw new Error('Groq Whisper is selected, but no Groq key is saved. Add it in Speaking settings.');
+  if (!m.audio) throw new Error('The audio was not shared with Groq. Check the cloud-transcription consent setting.');
+  return groqTranscribe(Buffer.from(m.audio, 'base64'), key, { model: GROQ_STT_MODELS.includes(config.groqSttModel) ? config.groqSttModel : GROQ_STT_MODELS[0] });
+}
 function onVoice(m) {
   if (m.type === 'voice_state') { voiceBusy = m.state === 'listening' || m.state === 'processing'; stir(); }
   // Live conversation: a take the wake word started begins one (when it's switched on); a listen after a reply that
@@ -2586,13 +2838,28 @@ function onVoice(m) {
   if (m.type === 'voice_state' && m.state === 'idle' && live.on && live.waiting) setTimeout(() => { if (live.on && live.waiting && !live.heard && !busy) endLive('quiet'); }, 800);
   if (m.type === 'voice_state' && m.state === 'listening') { interruptQuietly('listening'); speech.stop(); warmUp(); if (VOICE_ON()) speech.prewarm(); } // talking over it stops it
   else if (m.type === 'voice_state' && m.state === 'processing') frontSoon = config.screenAccess !== false && !config.emergencyStopped ? { at: Date.now(), p: whereNow() } : null;
-  else if (m.type === 'voice' && m.text?.trim()) {
-    // Key release to the words arriving (mic tail and the recogniser finishing), to see what that step costs.
-    if (typeof m.ms === 'number') logLine('voice_final', { ms: m.ms, via: String(m.via ?? ''), chars: m.text.trim().length });
-    live.heard = true; live.waiting = false;
-    if (!live.on && wantsLive(m.text)) startLive('asked');
-    else if (live.on && saysGoodbye(m.text)) live.ending = true;
-    onSpoken(m.text.trim(), m.area);
+  else if (m.type === 'voice' && (m.text?.trim() || m.audio)) {
+    const take = m.take == null ? null : String(m.take);
+    if (take && handledVoiceTakes.has(take)) return;
+    if (take) { handledVoiceTakes.add(take); if (handledVoiceTakes.size > 128) handledVoiceTakes.delete(handledVoiceTakes.values().next().value); }
+    if (config.sttProvider === 'groq') {
+      live.heard = true; live.waiting = false;
+      voiceBusy = true; panel();
+      transcribeGroqFinal(m).then((text) => handleVoiceFinal(m, text)).catch((e) => {
+        const why = String(e?.message ?? e).replace(/(?:Bearer\s+)?[A-Za-z0-9_-]{32,}/g, '[redacted]').slice(0, 220);
+        logLine('groq_stt_error', { status: e?.status ?? null, reason: why });
+        if (config.groqSttFallback && m.text?.trim()) {
+          panelNote(`Groq Whisper failed; using this take's on-device Parakeet transcript. ${why}`, true);
+          handleVoiceFinal(m, m.text);
+        } else {
+          panelNote(`Groq Whisper could not transcribe this take. ${why}`, true);
+          if (live.on) endLive('stt error');
+          say('I could not transcribe that voice message. Check the Groq key or switch back to on-device Parakeet.', 'concerned');
+        }
+      }).finally(() => { voiceBusy = false; panel(); });
+      return;
+    }
+    handleVoiceFinal(m);
   }
   else if (m.type === 'voice_state' && m.state === 'idle' && snap?.waitingVoice) snap.waitingVoice = false;
   else if (m.type === 'voice_ready') micPick();
@@ -2798,6 +3065,16 @@ async function onMenu(id, via) {
   else if (id === 'fishkey_remove') removeVoiceKey('fish');
   else if (id === 'geminikey') voiceKeyLogin({ provider: 'gemini' });
   else if (id === 'geminikey_remove') removeVoiceKey('gemini');
+  else if (id === 'groqkey_remove') removeVoiceKey('groq');
+  else if (id.startsWith('groqvoice:')) setGroqVoice(id.slice(10));
+  else if (id === 'groqsttconsent') { config.groqSttConsent = !config.groqSttConsent; if (!config.groqSttConsent) config.sttProvider = 'parakeet'; saveConfig(); voiceConfig(); menu(); }
+  else if (id === 'groqsttfallback') { config.groqSttFallback = !config.groqSttFallback; saveConfig(); panel(); }
+  else if (id.startsWith('sttprovider:')) {
+    const next = id.slice(12);
+    if (next === 'groq' && (!config.groqSttConsent || !ttsKeys.groq)) { panelNote('Enable cloud transcription consent and save a Groq key first.', true); return; }
+    if (next === 'parakeet' || next === 'groq') { config.sttProvider = next; saveConfig(); voiceConfig(); panel(); }
+  }
+  else if (id.startsWith('groqsttmodel:') && GROQ_STT_MODELS.includes(id.slice(13))) { config.groqSttModel = id.slice(13); saveConfig(); panel(); }
   else if (id.startsWith('tts:')) setTts(id.slice(4));
   else if (id.startsWith('geminivoice:')) setGeminiVoice(id.slice(12));
   else if (id === 'fishvoice_reset') setFishVoice(null);
@@ -2895,7 +3172,7 @@ async function onMenu(id, via) {
   else if (id === 'screenaccess') { if (config.emergencyStopped) return panelNote('Resume AI Actions in the Work Center first.'); config.screenAccess = config.screenAccess === false; saveConfig(); menu(); panel(); }
   else if (id === 'memoryenabled') { config.memoryEnabled = config.memoryEnabled === false; saveConfig(); agentStale = true; menu(); panel(); }
   else if (id === 'backgroundagents') { if (config.emergencyStopped) return panelNote('Resume AI Actions in the Work Center first.'); config.backgroundAgents = config.backgroundAgents === false; saveConfig(); panel(); }
-  else if (id === 'trading:analysis') { config.tradingMarketAnalysis = config.tradingMarketAnalysis !== true; saveConfig(); panel(); panelNote(config.tradingMarketAnalysis ? 'DeepSeek-only market analysis is enabled in settings, but no verified market-data connector is available yet.' : 'Market analysis is off.'); }
+  else if (id === 'trading:analysis') { config.tradingMarketAnalysis = config.tradingMarketAnalysis !== true; saveConfig(); panel(); panelNote(config.tradingMarketAnalysis ? (growwState.status === 'connected' ? 'DeepSeek-only analysis is enabled. SIVA will require current Groww data and a working DeepSeek key for each request.' : 'DeepSeek-only analysis preference saved. Connect and test Groww in Settings > Trading before requesting analysis.') : 'Market analysis is off.'); }
   else if (id === 'trading:alerts') { config.tradingAlerts = config.tradingAlerts !== true; saveConfig(); panel(); panelNote(config.tradingAlerts ? 'Opportunity alerts are enabled as a preference; verified market data is not connected, so no alerts will be generated.' : 'Opportunity alerts are off.'); }
   else if (id === 'trading:weekly') { config.tradingWeeklyReport = config.tradingWeeklyReport !== true; saveConfig(); panel(); }
   else if (id === 'trading:monthly') { config.tradingMonthlyReport = config.tradingMonthlyReport !== true; saveConfig(); panel(); }
@@ -3177,6 +3454,82 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
   else if (m.type === 'panel_ask') panelAsk(m);
+  else if (m.type === 'panel_chat_new') {
+    if (busy || queued) panelNote('Wait for the current reply to finish before starting a new conversation.', true);
+    else { await freshSession('new'); panel(); panelNote('New conversation ready.'); }
+  }
+  else if (m.type === 'panel_chat_open') {
+    if (busy || queued) panelNote('Wait for the current reply to finish before switching conversations.', true);
+    else {
+      await resumed;
+      const selected = loadSession(String(m.id ?? ''));
+      if (!selected) panelNote('That saved conversation is unavailable or damaged; the stored file was preserved.', true);
+      else if (selected.deletedAt) panelNote('Restore this conversation from Trash before opening it.', true);
+      else { session = selected; await saveActiveSession(selected.id); agent = null; ccResume = null; pendingFold = null; lastInput = null; liveBlocks.clear(); panel(); }
+    }
+  }
+  else if (m.type === 'panel_chat_rename') {
+    if (busy) panelNote('Wait for the current reply to finish before renaming this conversation.', true);
+    else try { await renameSession(String(m.id ?? ''), String(m.title ?? '')); if (session?.id === m.id) session.title = String(m.title).trim(); panel(); panelNote('Conversation renamed.'); }
+      catch (e) { panelNote(String(e?.message ?? e).slice(0, 220), true); }
+  }
+  else if (m.type === 'panel_chat_delete') {
+    if (busy || queued) panelNote('Wait for the current reply to finish before deleting a conversation.', true);
+    else if (await trashSession(String(m.id ?? ''))) {
+      if (session?.id === m.id) { session = newSession(config.provider, config.model); await saveSession(session); await saveActiveSession(session.id); agent = null; pendingFold = null; lastInput = null; ccResume = null; liveBlocks.clear(); }
+      panel(); panelNote('Conversation moved to Trash. You can restore it from the history list.');
+    } else panelNote('That conversation could not be found.', true);
+  }
+  else if (m.type === 'panel_chat_archive' || m.type === 'panel_chat_restore') {
+    const archived = m.type === 'panel_chat_archive';
+    if (busy || queued) panelNote('Wait for the current reply to finish before changing conversation status.', true);
+    else if (archived ? await archiveSession(String(m.id ?? '')) : await restoreSession(String(m.id ?? ''))) { panel(); panelNote(archived ? 'Conversation archived.' : 'Conversation restored.'); }
+    else panelNote('That conversation could not be found.', true);
+  }
+  else if (m.type === 'panel_chat_delete_forever') {
+    if (busy || queued) panelNote('Wait for the current reply to finish before deleting a conversation.', true);
+    else if (await deleteSession(String(m.id ?? ''))) { panel(); panelNote('Conversation permanently deleted.'); }
+    else panelNote('That conversation could not be found.', true);
+  }
+  else if (m.type === 'panel_chat_send') {
+    const text = typeof m.text === 'string' ? m.text.trim().slice(0, 4000) : '';
+    if (!text) panelNote('Enter a message first.', true);
+    else if (busy || queued) panelNote('SIVA is still replying. Wait a moment before sending another message.', true);
+    else if (!ensureModel()) openPanel('model');
+    else { if (!session || session.kind === 'intro') { session = newSession(config.provider, config.model); agent = null; } enqueue(text); }
+  }
+  else if (m.type === 'panel_chat_edit') {
+    if (busy || queued || !session || !Number.isSafeInteger(m.index) || typeof m.text !== 'string') panelNote('This message cannot be edited while a reply is running.', true);
+    else {
+      const text = editUserMessage(session, m.index, m.text);
+      if (!text) panelNote('Select one of your own messages and enter replacement text.', true);
+      else { agent = null; pendingFold = null; lastInput = null; saveSession(session); enqueue(text); }
+    }
+  }
+  else if (m.type === 'panel_chat_regenerate') {
+    if (busy || queued || !session) panelNote('Wait for SIVA to finish before regenerating.', true);
+    else {
+      const text = regenerateLastUserMessage(session);
+      if (!text) panelNote('There is no saved user message to regenerate.', true);
+      else { agent = null; pendingFold = null; lastInput = null; enqueue(text); }
+    }
+  }
+  else if (m.type === 'panel_chat_remove') {
+    if (busy || queued || !session || !Number.isSafeInteger(m.index)) panelNote('Wait for SIVA to finish before deleting a message.', true);
+    else {
+      if (!removeConversationMessage(session, m.index)) panelNote('That message is no longer available.', true);
+      else {
+        agent = null; pendingFold = null; lastInput = null;
+        await saveSession(session);
+        await saveActiveSession(session.id);
+        panel(); panelNote('Message and its related turn were deleted.');
+      }
+    }
+  }
+  else if (m.type === 'memory_edit') {
+    try { const updated = await updateFact(String(m.id ?? ''), String(m.text ?? '')); if (!updated) panelNote('That memory was not found.', true); else { menu(); panel(); panelNote('Memory updated.'); } }
+    catch (e) { panelNote(String(e?.message ?? e).slice(0, 220), true); }
+  }
   else if (m.type === 'trading_add') {
     if (!tradingReady) panelNote(tradingProblem || 'Trading history is still locked.', true);
     else {
@@ -3184,7 +3537,43 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
       catch (e) { panelNote(String(e?.message ?? e).slice(0, 300), true); }
     }
   }
-  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal(), openTradingStore()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); }
+  else if (m.type === 'groww_connect') {
+    const c = m.credentials ?? {};
+    try { await connectGroww({ accessToken: typeof c.accessToken === 'string' ? c.accessToken.slice(0, 2000) : '', apiKey: typeof c.apiKey === 'string' ? c.apiKey.slice(0, 500) : '', apiSecret: typeof c.apiSecret === 'string' ? c.apiSecret.slice(0, 500) : '' }); panel(); panelNote('Groww connected and verified. SIVA will only read market/account data.'); }
+    catch (e) { const message = growwSafeError(e); growwState.message = message; if (/HTTP 401|HTTP 403|token|authori[sz]/i.test(message)) growwState.status = 'expired'; panel(); panelNote(message, true); }
+  }
+  else if (m.type === 'trading:groww_test' || m.type === 'trading:groww_refresh') {
+    try { if (m.type.endsWith('test')) await testGrowwConnection(); else { if (growwState.status !== 'connected') await testGrowwConnection(); await refreshGrowwAccount(); } panel(); panelNote(m.type.endsWith('test') ? 'Groww connection test succeeded.' : 'Groww balance and holdings refreshed.'); }
+    catch (e) { const message = growwSafeError(e); growwState.message = message; if (/HTTP 401|HTTP 403|token|authori[sz]/i.test(message)) growwState.status = 'expired'; panel(); panelNote(message, true); }
+  }
+  else if (m.type === 'trading:groww_disconnect') {
+    try { await disconnectGroww(); panel(); panelNote('SIVA removed the stored Groww credentials. Your Groww account and orders were not changed.'); }
+    catch { panelNote('SIVA could not remove the Groww credentials from the protected credential store.', true); }
+  }
+  else if (m.type === 'trading_balance') {
+    if (!tradingReady) panelNote(tradingProblem || 'Trading preferences are locked until the encrypted store is ready.', true);
+    else {
+      const value = m.value == null || m.value === '' ? null : Number(m.value);
+      if (value != null && (!Number.isFinite(value) || value < 0)) panelNote('Manual available funds must be a non-negative number.', true);
+      else { await trading.setPreferences({ manualAvailableFunds: value }); panel(); panelNote(value == null ? 'Manual balance cleared; Groww clear cash will be used when available.' : `Manual available-funds preference saved as ₹${value.toFixed(2)}. This remains separate from Groww cash, collateral, and leveraged margin.`); }
+    }
+  }
+  else if (m.type === 'trading_watchlist') {
+    if (!tradingReady) panelNote(tradingProblem || 'Trading preferences are locked until the encrypted store is ready.', true);
+    else {
+      const raw = String(m.value ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+      if (raw.some((x) => !/^[A-Z0-9][A-Z0-9&._-]{0,39}$/.test(x)) || raw.length > 50) panelNote('Watchlist accepts up to 50 comma-separated NSE/BSE symbols.', true);
+      else { await trading.setPreferences({ watchlist: raw }); panel(); panelNote('Trading watchlist saved in the encrypted local ledger.'); }
+    }
+  }
+  else if (m.type === 'trading_analyze') {
+    if (config.tradingMarketAnalysis !== true) panelNote('Enable DeepSeek-only Market Analysis in Trading permissions first.', true);
+    else {
+      try { await runTradingAnalysis({ symbol: String(m.symbol ?? '').slice(0, 40), exchange: m.exchange === 'BSE' ? 'BSE' : 'NSE' }); panel(); panelNote('Groww market snapshot and DeepSeek-only interpretation are ready. All prices and scenarios are timestamped/hypothetical; no order was sent.'); }
+      catch (e) { const message = growwSafeError(e); growwState.message = message; if (/HTTP 401|HTTP 403|token|authori[sz]/i.test(message)) growwState.status = 'expired'; panel(); panelNote(message, true); }
+    }
+  }
+  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal(), openTradingStore(), readGrowwSecrets()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
   else if (m.type === 'panel_closed') { panelOpen = false; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
   else if (m.type === 'panel_key' && typeof m.provider === 'string' && typeof m.key === 'string') {
@@ -3197,6 +3586,12 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if (m.type === 'panel_fishvoice' && typeof m.id === 'string') setFishVoice(m.id.slice(0, 300));
   else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
+  else if (m.type === 'panel_groqkey' && typeof m.key === 'string') saveGroqVoiceKey(m.key.slice(0, 1000), panelNote).catch((e) => { console.error('Groq credential save failed', e?.message ?? 'error'); panelNote('Could not verify or save the Groq key.', true); });
+  else if (m.type === 'groq_test_connection') testGroqConnection();
+  else if (m.type === 'groq_test_voice') {
+    if (tts().id !== 'groq' || !speech.on) panelNote('Select Groq Orpheus and enable spoken replies before testing voice.', true);
+    else { speakLine('This is a test of my Groq Orpheus voice.'); panelNote('Groq voice test started; check your selected output device.'); }
+  }
   else if (m.type === 'answer') { pending.get(m.id)?.(m.text ?? null); pending.delete(m.id); }
   else if (m.type === 'ui_ready') {
     retired.then((notes) => { if (notes.length) { retired = Promise.resolve([]); say(`${notes.join(' ')} Do it on the Model page in ${PANEL}.`, 'concerned'); } });

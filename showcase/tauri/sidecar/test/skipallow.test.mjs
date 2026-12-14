@@ -8,6 +8,7 @@ import { createTools } from '../tools.mjs';
 
 const noop = async () => {};
 const base = { allowActions: () => true, ui: () => {}, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' };
+const deleteOne = process.platform === 'win32' ? 'del /q x.txt' : 'rm -f x.txt';
 
 // run_command with `rm -f` is ASK (it deletes), so it goes through confirm.
 function runCommandWith({ skipAllow, answer }) {
@@ -24,7 +25,7 @@ function runCommandWith({ skipAllow, answer }) {
 // 1. Skip on: the command runs and ask is never called.
 {
   const { run, file, asked, workdir } = runCommandWith({ skipAllow: true, answer: null });
-  const out = await run.execute({ command: 'rm -f x.txt' }, undefined);
+  const out = await run.execute({ command: deleteOne }, undefined);
   assert.deepEqual(asked, [], 'skipAllow on: no Allow question');
   assert.equal(fs.existsSync(file), false, 'skipAllow on: the command ran');
   assert.equal(typeof out, 'string');
@@ -34,7 +35,7 @@ function runCommandWith({ skipAllow, answer }) {
 // 2. Skip off: the Allow question is asked, and a "no" stops the command.
 {
   const { run, file, asked, workdir } = runCommandWith({ skipAllow: false, answer: null });
-  await assert.rejects(run.execute({ command: 'rm -f x.txt' }, undefined), /said no/, 'skipAllow off: a no refuses');
+  await assert.rejects(run.execute({ command: deleteOne }, undefined), /said no/, 'skipAllow off: a no refuses');
   assert.equal(asked.length, 1, 'skipAllow off: ask is called once');
   assert.equal(fs.existsSync(file), true, 'skipAllow off: the command did not run');
   fs.rmSync(workdir, { recursive: true, force: true });

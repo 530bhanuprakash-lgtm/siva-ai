@@ -15,6 +15,9 @@ try {
   assert.equal(blocksTradingBrokerAction('Blender', true), false, 'other desktop automation remains available');
   assert.equal(isTradingIntent('Should I buy Reliance shares?'), true, 'stock recommendations are intercepted before normal model routing');
   assert.equal(isTradingIntent('Analyze Groww portfolio risk'), true);
+  assert.equal(isTradingIntent('What is support and resistance for Reliance?'), true, 'technical market questions use the configured analysis path');
+  assert.equal(isTradingIntent('Analyze Reliance'), true, 'symbol-specific analysis is not routed to another model');
+  assert.equal(isTradingIntent('Analyze this poem'), false, 'ordinary analysis is not mistaken for trading');
   assert.equal(isTradingIntent('What does a stock exchange do?'), false, 'general educational definitions remain available');
   assert.equal(isTradingIntent('(System: a reminder mentions stock trading)'), false, 'system messages do not trigger the user guard');
   const store = createTradingStore({ file, secrets });
@@ -22,6 +25,7 @@ try {
   assert.equal(store.summary().preferences.liveTradingPreference, false, 'live preference is off by default');
   assert.equal(store.summary().preferences.fnoTradingPreference, false, 'F&O preference is independently off by default');
   await store.setPreferences({ liveTradingPreference: true });
+  await store.setPreferences({ manualAvailableFunds: 25000.5 });
   assert.equal(store.summary().preferences.liveTradingPreference, true);
   assert.equal(store.summary().preferences.fnoTradingPreference, false, 'turning on cash trading does not turn on F&O');
   await store.setPreferences({ fnoTradingPreference: true });
@@ -29,11 +33,12 @@ try {
   const row = await store.addTransaction({ symbol: 'TEST', side: 'buy', quantity: 2, price: 100, at: '2026-12-01T12:00:00Z', source: 'groww', verificationRef: 'untrusted-input' });
   assert.equal(row.verified, false, 'a supplied Groww label/reference cannot verify an order');
   await assert.rejects(store.recordAnalysis({ provider: 'gemini', symbol: 'TEST', analysis: 'no', prediction: 'buy' }), /Only DeepSeek/);
-  await store.recordAnalysis({ provider: 'deepseek', symbol: 'TEST', analysis: 'sample analysis', prediction: 'hold' });
+  await store.recordAnalysis({ provider: 'deepseek', symbol: 'TEST', analysis: 'sample analysis', marketData: { source: 'Groww mock', quoteTimestamp: 123 }, prediction: 'scenario only' });
   await store.setPreferences({ watchlist: ['TEST'], riskLimits: { daily: 5000 } });
   await store.recordApproval({ symbol: 'TEST', side: 'buy', quantity: 2, status: 'cancelled' });
   assert.equal(store.summary().counts.transactions, 1);
   assert.equal(store.summary().counts.analyses, 1);
+  assert.deepEqual(store.summary().analyses[0].marketData, { source: 'Groww mock', quoteTimestamp: 123 });
   assert.equal(store.summary().counts.approvals, 1);
   assert.equal(store.summary().predictions[0].verified, false);
   assert.equal((await fs.readFile(file, 'utf8')).includes('TEST'), false, 'ledger file is encrypted');
@@ -49,6 +54,7 @@ try {
   assert.equal(restored.summary().transactions[0].status, 'unverified', 'ledger persists without upgrading verification');
   assert.equal(restored.summary().preferences.liveTradingPreference, true, 'live preference persists in the encrypted store');
   assert.equal(restored.summary().preferences.fnoTradingPreference, true, 'F&O preference persists separately');
+  assert.equal(restored.summary().preferences.manualAvailableFunds, 25000.5, 'manual balance preference persists separately');
   assert.equal(tradingReport(restored.summary().transactions).verifiedTransactions, 0);
   assert.equal(tradingReport(restored.summary().transactions).realizedPnl, null);
   const verified = [

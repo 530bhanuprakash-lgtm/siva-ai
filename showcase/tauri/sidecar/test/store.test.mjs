@@ -35,6 +35,42 @@ s.messages = disk;
 await S.saveSession(s);
 const f = path.join(dir, 'sessions', `${s.id}.json`);
 assert.ok(fs.existsSync(f));
+assert.ok(S.listSessions().some((x) => x.id === s.id), 'saved conversations are enumerable for the chat history UI');
+assert.equal(S.loadSession(s.id).id, s.id, 'a selected conversation can be restored by id');
+await S.renameSession(s.id, 'Test conversation');
+assert.equal(S.loadSession(s.id).title, 'Test conversation', 'conversation titles persist');
+await S.saveActiveSession(s.id);
+assert.equal((await S.loadLatestSession()).id, s.id, 'restart resumes the explicitly active conversation');
+await assert.rejects(S.renameSession(s.id, 'api_key=sk-12345678901234567890'), /without secrets/);
+const throwaway = S.newSession('fixture', 'fixture'); throwaway.messages = [{ role: 'user', content: 'Delete fixture' }]; await S.saveSession(throwaway);
+assert.equal(await S.deleteSession(throwaway.id), true, 'a single conversation can be deleted');
+assert.equal(S.loadSession(throwaway.id), null, 'deletion removes only its selected session');
+assert.ok(S.loadSession(s.id), 'other saved conversations are preserved');
+assert.equal(await S.archiveSession(s.id), true);
+assert.equal(S.listSessions().find((x) => x.id === s.id).archived, true, 'archive state persists');
+assert.equal(await S.trashSession(s.id), true);
+assert.ok(S.listSessions().find((x) => x.id === s.id).deletedAt, 'trash retains the original conversation record');
+assert.equal(await S.restoreSession(s.id), true);
+assert.equal(S.listSessions().find((x) => x.id === s.id).deletedAt, null, 'a trashed conversation can be restored');
+{
+  const thread = { messages: [
+    { role: 'user', content: 'First question' }, { role: 'assistant', content: [{ type: 'tool_call', name: 'read_window' }] },
+    { role: 'tool', content: [{ type: 'tool_result', content: 'screen' }] }, { role: 'assistant', content: 'First answer' },
+    { role: 'user', content: 'Second question' }, { role: 'assistant', content: 'Second answer' },
+  ], messageTimes: [1, 2, 3, 4, 5, 6], title: 'Old title' };
+  assert.equal(S.editUserMessage(thread, 0, 'Rewritten question'), 'Rewritten question');
+  assert.deepEqual(thread.messages, [], 'editing replaces the selected user message and drops stale downstream context before resend');
+  const regenerated = { messages: [{ role: 'user', content: 'Earlier' }, { role: 'assistant', content: 'A' }, { role: 'user', content: 'Again' }, { role: 'assistant', content: 'B' }], messageTimes: [1, 2, 3, 4] };
+  assert.equal(S.regenerateLastUserMessage(regenerated), 'Again');
+  assert.deepEqual(regenerated.messages.map((m) => m.content), ['Earlier', 'A']);
+  const removable = { messages: [
+    { role: 'user', content: 'Question' }, { role: 'assistant', content: [{ type: 'tool_call' }] }, { role: 'tool', content: [] },
+    { role: 'assistant', content: 'Answer' }, { role: 'user', content: 'Next' },
+  ], messageTimes: [1, 2, 3, 4, 5] };
+  assert.equal(S.removeConversationMessage(removable, 3), true);
+  assert.deepEqual(removable.messages.map((m) => m.content), ['Next'], 'deleting an answer removes its whole turn without orphan tool calls');
+  assert.deepEqual(removable.messageTimes, [5]);
+}
 // Unix permission bits don't exist on Windows (NTFS reports 0666), so only check them elsewhere.
 if (process.platform !== 'win32') assert.equal((fs.statSync(f).mode & 0o777).toString(8), '600', 'private file');
 assert.equal(fs.readdirSync(path.join(dir, 'sessions')).some((n) => n.endsWith('.tmp')), false, 'no temp leftovers');
@@ -56,6 +92,7 @@ assert.equal((await S.loadLatestSession()).id, s.id, 'a conversation quiet for d
 // corrupt newest session → skipped, kept aside, older one still loads
 const bad = path.join(dir, 'sessions', '29991231-235959-zzzzzz.json');
 fs.writeFileSync(bad, '{"version":1,"messa');
+fs.rmSync(path.join(dir, 'active-session.json'), { force: true });
 assert.equal((await S.loadLatestSession()).id, s.id, 'falls back past a corrupt file');
 assert.ok(fs.readdirSync(path.join(dir, 'sessions')).some((n) => n.startsWith('29991231-235959-zzzzzz.json.corrupt-')), 'corrupt file kept aside');
 
@@ -101,18 +138,18 @@ fs.writeFileSync(path.join(dir, 'memory.json'), 'garbage');
 const fresh = await import(STORE + '?again');
 assert.ok(fresh.openCommitments().length >= 1, 'recovered from .bak');
 
-// pruning keeps 60 newest, never touches other files
+// History is retained; even legacy pruning calls must not silently discard chats.
 fs.writeFileSync(path.join(dir, 'sessions', 'notes.txt'), 'mine');
 fs.writeFileSync(path.join(dir, 'sessions', '20200101-000000-aaaaa0.folded.jsonl'), '{}\n');
 fs.writeFileSync(path.join(dir, 'sessions', `${s.id}.folded.jsonl`), '{}\n');
 for (let i = 0; i < 70; i++) fs.writeFileSync(path.join(dir, 'sessions', `2020${String(1 + (i % 12)).padStart(2, '0')}${String(1 + i % 28).padStart(2, '0')}-000000-${String(i).padStart(6, 'a')}.json`), '{}');
 await S.pruneSessions();
 const left = fs.readdirSync(path.join(dir, 'sessions'));
-assert.equal(left.filter((n) => /^\d{8}-\d{6}-[a-z0-9]{6}\.json$/.test(n)).length, 60);
+assert.equal(left.filter((n) => /^\d{8}-\d{6}-[a-z0-9]{6}\.json$/.test(n)).length, 71);
 assert.ok(left.includes('notes.txt'), 'unrelated file untouched');
 assert.ok(left.some((n) => n.includes('.corrupt-')), 'corrupt copy untouched');
 assert.ok(left.includes(`${s.id}.json`), 'newest real session kept');
-assert.ok(!left.includes('20200101-000000-aaaaa0.folded.jsonl'), "a pruned session's folded turns go with it");
+assert.ok(left.includes('20200101-000000-aaaaa0.folded.jsonl'), 'all saved session artifacts are preserved');
 assert.ok(left.includes(`${s.id}.folded.jsonl`), "a kept session's folded turns stay");
 console.log('store tests: all passed');
 
@@ -150,6 +187,8 @@ console.log('store tests: all passed');
   const b = await S3.addFact('ken hates long intros!');
   assert.equal(a.id, b.id, 'near-duplicate facts are merged');
   assert.ok(S3.listFacts().some((f) => f.id === a.id));
+  assert.equal((await S3.updateFact(a.id, 'Ken prefers concise intros')).text, 'Ken prefers concise intros', 'saved facts can be edited');
+  await assert.rejects(S3.updateFact(a.id, 'password=secret'), /cannot contain credentials/);
   assert.ok(await S3.forgetFact(a.id));
   assert.equal(S3.listFacts().some((f) => f.id === a.id), false, 'forgotten');
   const project = await S3.saveProject({ name: 'ESP32 attendance', description: 'Badge reader prototype', technology: ['ESP32', 'C++'], objectives: ['Read NFC badges'], pending: ['Test reader range'], nextSteps: ['Wire the PN532'] });

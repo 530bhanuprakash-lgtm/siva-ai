@@ -10,10 +10,16 @@ export const blocksTradingBrokerAction = (target, changesScreen) => changesScree
 export const isTradingIntent = (value = '') => {
   const text = String(value).trim();
   if (!text || text.startsWith('(')) return false;
-  return /\b(?:groww|stocks?|shares?|equities|nifty|sensex|tickers?|portfolio|intraday|f\s*&\s*o|futures?|options?)\b/i.test(text)
-    && /\b(?:buy|sell|trade|trading|invest(?:ment)?|analy[sz](?:e|ing|is)?|recommend|target|stop.?loss|order|opportunit(?:y|ies)|evaluate|risk)\b/i.test(text);
+  const action = /\b(?:buy|sell|trade|trading|invest(?:ment)?|analy[sz](?:e|ing|is)?|recommend|target|stop.?loss|order|opportunit(?:y|ies)|evaluate|risk|check|show|fetch|screen|compare|calculate|open|available|explain|estimate|possible)\b/i;
+  const market = /\b(?:groww|stocks?|shares?|equities|nifty|sensex|tickers?|portfolio|intraday|f\s*&\s*o|futures?|options?|markets?|balance|funds?|margin|support|resistance|risk|profit|loss|target|stop.?loss|trade|opportunit(?:y|ies))\b/i;
+  const symbolAnalysis = /\b(?:analy[sz](?:e|ing|is)?|evaluate|compare|screen)\b/i.exec(text);
+  return (market.test(text) && action.test(text))
+    || /\b(?:should|could|would|can)\s+i\b.{0,60}\b(?:buy|sell|invest|trade)\b/i.test(text)
+    || /\b(?:buy|sell|invest|trade)\s+(?:in\s+)?[A-Z][A-Za-z0-9&._-]{1,30}\b/.test(text)
+    || /\b(?:support\s+and\s+resistance|share\s+price|stock\s+price|market\s+analysis|technical\s+analysis|price\s+action)\b/i.test(text)
+    || (!!symbolAnalysis && /\b[A-Z][A-Za-z0-9&._-]{1,30}\b/.test(text.slice(symbolAnalysis.index + symbolAnalysis[0].length)));
 };
-const empty = () => ({ version: 1, transactions: [], analyses: [], predictions: [], approvals: [], preferences: { riskLimits: {}, watchlist: [], strategy: '', liveTradingPreference: false, fnoTradingPreference: false } });
+const empty = () => ({ version: 1, transactions: [], analyses: [], predictions: [], approvals: [], preferences: { riskLimits: {}, watchlist: [], strategy: '', manualAvailableFunds: null, liveTradingPreference: false, fnoTradingPreference: false } });
 const seal = (key, value) => {
   const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(Buffer.from(AAD));
@@ -77,7 +83,9 @@ export function createTradingStore({ file, secrets }) {
     async recordAnalysis(input) {
       if (!ready) throw new Error('Trading history is locked.');
       if (input?.provider !== 'deepseek') throw new Error('Only DeepSeek analysis may be stored as a trading analysis.');
-      const row = { id: randomBytes(12).toString('hex'), provider: 'deepseek', symbol: cleanText(input.symbol, 24).toUpperCase(), at: Date.now(), analysis: cleanText(input.analysis, 8000), prediction: cleanText(input.prediction, 1000), outcome: 'pending' };
+      const marketData = input.marketData == null ? null : JSON.stringify(input.marketData);
+      if (marketData && marketData.length > 6000) throw new Error('Trading analysis market snapshot is too large to store.');
+      const row = { id: randomBytes(12).toString('hex'), provider: 'deepseek', symbol: cleanText(input.symbol, 24).toUpperCase(), at: Date.now(), analysis: cleanText(input.analysis, 8000), marketData: marketData ? JSON.parse(marketData) : null, prediction: cleanText(input.prediction, 1000), outcome: 'pending' };
       data.analyses.push(row); if (row.prediction) data.predictions.push({ id: row.id, symbol: row.symbol, at: row.at, signal: row.prediction, outcome: 'pending', verified: false }); await save(); return structuredClone(row);
     },
     async setPreferences(patch = {}) {
@@ -86,6 +94,7 @@ export function createTradingStore({ file, secrets }) {
       if (patch.watchlist) p.watchlist = [...new Set(patch.watchlist.map((x) => cleanText(x, 24).toUpperCase()).filter(Boolean))].slice(0, 200);
       if (patch.strategy != null) p.strategy = cleanText(patch.strategy, 1000);
       if (patch.riskLimits) p.riskLimits = Object.fromEntries(Object.entries(patch.riskLimits).slice(0, 30).map(([k, v]) => [cleanText(k, 50), safeNumber(v, 'Risk limit')]));
+      if (Object.hasOwn(patch, 'manualAvailableFunds')) p.manualAvailableFunds = patch.manualAvailableFunds == null ? null : safeNumber(patch.manualAvailableFunds, 'Manual available funds');
       if (Object.hasOwn(patch, 'liveTradingPreference')) p.liveTradingPreference = patch.liveTradingPreference === true;
       if (Object.hasOwn(patch, 'fnoTradingPreference')) p.fnoTradingPreference = patch.fnoTradingPreference === true;
       await save(); return structuredClone(p);

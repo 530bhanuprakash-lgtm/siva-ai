@@ -22,6 +22,7 @@ import { DEFAULT_VOICE, FISH_MODELS, FREE_MODEL, FishVoice, RATE, fishAccount } 
 import { StudioVoice, studioStatus } from './voicestudio.mjs';
 import { cueFeel } from './speech.mjs';
 import { GEMINI_DEFAULT_VOICE, GEMINI_MODEL, GEMINI_MODELS, GEMINI_PITCH, GEMINI_RATE, GeminiVoice, geminiAccount } from './gemini.mjs';
+import { GROQ_DEFAULT_VOICE, GROQ_TTS_MODEL, GroqVoice, groqAccount } from './groq-voice.mjs';
 
 // The services that can speak. models: priciest first, the pick and the ones after it are tried in turn; pick:
 // the one used until the user picks (else the first); freeModel: the one for an account with no credit; rate:
@@ -30,6 +31,7 @@ import { GEMINI_DEFAULT_VOICE, GEMINI_MODEL, GEMINI_MODELS, GEMINI_PITCH, GEMINI
 export const PROVIDERS = {
   fish: { id: 'fish', name: 'Fish Audio', Voice: FishVoice, account: fishAccount, models: FISH_MODELS, freeModel: FREE_MODEL, rate: RATE, defaultVoice: DEFAULT_VOICE },
   gemini: { id: 'gemini', name: 'Gemini', Voice: GeminiVoice, account: geminiAccount, models: GEMINI_MODELS, pick: GEMINI_MODEL, freeModel: null, rate: GEMINI_RATE, play: Math.round(GEMINI_RATE * GEMINI_PITCH), defaultVoice: GEMINI_DEFAULT_VOICE, warmDelay: 15_000 },
+  groq: { id: 'groq', name: 'Groq Orpheus', Voice: GroqVoice, account: groqAccount, models: [GROQ_TTS_MODEL], pick: GROQ_TTS_MODEL, freeModel: null, rate: 24000, defaultVoice: GROQ_DEFAULT_VOICE, warmDelay: 15_000 },
 };
 
 // Silence trimmed from both ends (a little kept), so a beat starts the moment it plays.
@@ -377,7 +379,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
       tries++; onModel = m;
       const mine = legs, base = legBase, gone = () => done || mine !== legs; // gone: the reply, or this leg, is over
       const cbs = {
-        onAudio: (pcm) => {
+        onAudio: (pcm, rate) => {
           if (gone()) return;
           if (!legHeard) {
             legHeard = true;
@@ -385,7 +387,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
             log('speech_first_audio', { id, model: m, ms: Date.now() - t0 });
           }
           heard = true;
-          emit({ kind: 'speech', id, rate: P.play ?? P.rate, pcm: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64') });
+          emit({ kind: 'speech', id, rate: rate ?? P.play ?? P.rate, pcm: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64') });
         },
         // A long reply's first leg has sent all its audio: the rest goes on in the long-reply model.
         onEnd: () => { if (gone()) return; if (ahead) nextLeg(); else finish(true); },
@@ -453,7 +455,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
       });
     },
     setVoice(v) { if ((v || P.defaultVoice) !== voice) beats = new Map(); voice = v || P.defaultVoice; if (key) warm(); },
-    // Fish Audio, Gemini or VoiceStudio. Starts clean: the key, voice, model and long replies are the old service's, so set them again after.
+    // Fish Audio, Gemini, Groq Orpheus or VoiceStudio. Starts clean: set that provider's key, voice and model after switching.
     setProvider(id) {
       const p = all[id];
       dropPrewarm(); // a socket opened for the old service is never used for the new one

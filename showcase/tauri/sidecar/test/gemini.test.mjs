@@ -54,7 +54,7 @@ assert.deepEqual(plain('[warm]'), { text: '', style: 'warm' });
 assert.deepEqual(speechRequest('Hi.', { voice: 'Kore', style: 'warm' }), {
   model: GEMINI_MODEL,
   input: [{ type: 'user_input', content: [{ type: 'text', text: 'Hi.', annotations: [{ type: 'speech_metadata', style: 'warm' }] }] }],
-  response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: 'Kore' }] }, stream: true,
+  response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24000 }, generation_config: { speech_config: [{ voice: 'Kore' }] }, stream: true,
 });
 assert.equal('annotations' in speechRequest('Hi.').input[0].content[0], false);
 

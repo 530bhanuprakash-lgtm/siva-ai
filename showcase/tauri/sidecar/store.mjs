@@ -3,7 +3,7 @@
 // and a file that fails to parse is kept aside as *.corrupt-<time> instead of being overwritten.
 import { dataPaths, sivaDir } from './datadir.mjs';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, unlinkSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -11,13 +11,13 @@ import path from 'node:path';
 export const sivaRoot = () => sivaDir();
 export const DIR = dataPaths().dir;
 const SESSIONS = path.join(DIR, 'sessions');
+const ACTIVE_SESSION = path.join(DIR, 'active-session.json');
 const MEMORY = path.join(DIR, 'memory.json');
 const SESSION_FILE = /^\d{8}-\d{6}-[a-z0-9]{6}\.json$/;
-const KEEP_SESSIONS = 60;
 
 const chains = new Map();
 /** Atomic JSON write. `backup` keeps the previous version as <file>.bak. */
-export function writeJson(file, data, { backup = false } = {}) {
+export function writeJson(file, data, { backup = false, strict = false } = {}) {
   const run = async () => {
     await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
@@ -33,7 +33,7 @@ export function writeJson(file, data, { backup = false } = {}) {
   };
   const next = (chains.get(file) ?? Promise.resolve()).then(run, run);
   chains.set(file, next.catch(() => {}));
-  return next.catch((e) => console.error(`[store] write ${path.basename(file)} failed`, e));
+  return strict ? next : next.catch((e) => console.error(`[store] write ${path.basename(file)} failed`, e));
 }
 
 /** Resolves once every write queued so far has landed (or failed), so quitting never cuts one off. */
@@ -65,34 +65,109 @@ const stamp = (d) => {
 
 export function newSession(provider, model) {
   const now = new Date();
-  return { version: 1, id: `${stamp(now)}-${randomBytes(3).toString('hex')}`, startedAt: now.getTime(), lastActiveAt: now.getTime(), provider, model, messages: [] };
+  return { version: 1, id: `${stamp(now)}-${randomBytes(3).toString('hex')}`, title: null, startedAt: now.getTime(), lastActiveAt: now.getTime(), provider, model, messages: [] };
 }
+
+const sessionPath = (id) => SESSION_FILE.test(`${id}.json`) ? path.join(SESSIONS, `${id}.json`) : null;
+const titleOf = (s) => {
+  const first = s?.messages?.find((m) => m.role === 'user');
+  const raw = typeof first?.content === 'string' ? first.content : Array.isArray(first?.content) ? first.content.filter((p) => p.type === 'text').map((p) => p.text).join(' ') : '';
+  const text = String(raw).replace(/\s+/g, ' ').trim();
+  if (!text) return 'New conversation';
+  if (/\b(?:password|passcode|api.?key|secret|token|otp|one.?time code)\b|\b(?:\d[ -]?){12,19}\b/i.test(text)) return 'Private conversation';
+  return text.slice(0, 64) + (text.length > 64 ? '…' : '');
+};
 
 export async function loadLatestSession() {
+  const active = readJson(ACTIVE_SESSION);
+  if (typeof active?.id === 'string') {
+    const chosen = loadSession(active.id);
+    if (chosen && !chosen.deletedAt && !chosen.archived) return chosen;
+  }
+  return listSessions().filter((x) => !x.deletedAt && !x.archived).map((x) => loadSession(x.id)).find(Boolean) ?? null;
+}
+
+export const saveActiveSession = (id) => writeJson(ACTIVE_SESSION, { id, updatedAt: Date.now() }, { strict: true });
+
+export function listSessions() {
   let names = [];
-  try { names = (await fs.readdir(SESSIONS)).filter((n) => SESSION_FILE.test(n)).sort().reverse(); } catch { return null; }
-  for (const n of names.slice(0, 5)) {
-    const s = readJson(path.join(SESSIONS, n));
-    // A Get to Know Me chat is its own conversation: the one from before it carries on.
-    if (s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro') return s;
-  }
-  return null;
+  try { names = readdirSync(SESSIONS).filter((n) => SESSION_FILE.test(n)).sort().reverse(); } catch { return []; }
+  return names.flatMap((name) => {
+    const s = readJson(path.join(SESSIONS, name));
+    if (s?.version !== 1 || !Array.isArray(s.messages) || s.kind === 'intro') return [];
+    return [{ id: s.id, title: typeof s.title === 'string' && s.title.trim() ? s.title : titleOf(s), startedAt: s.startedAt ?? null, lastActiveAt: s.lastActiveAt ?? s.startedAt ?? null, count: s.messages.length, archived: s.archived === true, deletedAt: Number.isFinite(s.deletedAt) ? s.deletedAt : null }];
+  }).sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0));
 }
-
-export const saveSession = (s) => (s?.messages.length ? writeJson(path.join(SESSIONS, `${s.id}.json`), s) : Promise.resolve());
-
-/** Keeps the newest sessions. Only touches files this module names, in this folder. */
-export async function pruneSessions() {
-  let names;
-  try { names = (await fs.readdir(SESSIONS)).filter((n) => SESSION_FILE.test(n)).sort(); } catch { return; }
-  const drop = names.slice(0, Math.max(0, names.length - KEEP_SESSIONS));
-  if (!drop.length) return;
-  console.error(`[store] pruning ${drop.length} old session(s), keeping ${KEEP_SESSIONS}`);
-  for (const n of drop) {
-    await fs.unlink(path.join(SESSIONS, n)).catch(() => {});
-    await fs.unlink(path.join(SESSIONS, n.replace(/\.json$/, '.folded.jsonl'))).catch(() => {});
-  }
+export function loadSession(id) {
+  const file = sessionPath(id); if (!file) return null;
+  const s = readJson(file);
+  return s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro' ? s : null;
 }
+export async function archiveSession(id, archived = true) {
+  const s = loadSession(id); if (!s) return false;
+  s.archived = archived === true; await writeJson(sessionPath(id), s, { backup: true, strict: true }); return true;
+}
+export async function trashSession(id) {
+  const s = loadSession(id); if (!s) return false;
+  s.deletedAt = Date.now(); s.archived = false; await writeJson(sessionPath(id), s, { backup: true, strict: true }); return true;
+}
+export async function restoreSession(id) {
+  const s = loadSession(id); if (!s) return false;
+  delete s.deletedAt; s.archived = false; await writeJson(sessionPath(id), s, { backup: true, strict: true }); return true;
+}
+export async function renameSession(id, title) {
+  const s = loadSession(id); if (!s) return false;
+  const clean = String(title ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean || clean.length > 80 || /\b(?:password|passcode|api.?key|secret|token|otp|one.?time code)\b/i.test(clean)) throw new Error('Enter a chat title up to 80 characters without secrets.');
+  s.title = clean;
+  await writeJson(sessionPath(id), s);
+  return true;
+}
+export async function deleteSession(id) {
+  const file = sessionPath(id); if (!file) return false;
+  if (!existsSync(file)) return false;
+  unlinkSync(file);
+  try { unlinkSync(file.replace(/\.json$/, '.folded.jsonl')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  return true;
+}
+const messageText = (m) => typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.find((p) => p?.type === 'text')?.text ?? '' : '';
+export function editUserMessage(session, index, replacement) {
+  const text = String(replacement ?? '').trim().slice(0, 4000);
+  if (!session || !Number.isSafeInteger(index) || session.messages?.[index]?.role !== 'user' || !text) return null;
+  session.messages = session.messages.slice(0, index);
+  session.messageTimes = session.messageTimes?.slice(0, index) ?? [];
+  session.title = null;
+  return text;
+}
+export function regenerateLastUserMessage(session) {
+  if (!session || !Array.isArray(session.messages)) return null;
+  const index = session.messages.findLastIndex((m) => m.role === 'user');
+  const text = messageText(session.messages[index]).trim();
+  if (index < 0 || !text) return null;
+  session.messages = session.messages.slice(0, index);
+  session.messageTimes = session.messageTimes?.slice(0, index) ?? [];
+  return text;
+}
+/** Remove a visible message and its associated turn so tool calls/results cannot become orphaned context. */
+export function removeConversationMessage(session, index) {
+  const row = session?.messages?.[index];
+  if (!row || !Number.isSafeInteger(index) || !['user', 'assistant'].includes(row.role)) return false;
+  let start = row.role === 'user' ? index : session.messages.slice(0, index).findLastIndex((x) => x.role === 'user');
+  if (start < 0) start = index;
+  const end = session.messages.findIndex((x, i) => i > index && x.role === 'user');
+  const count = (end < 0 ? session.messages.length : end) - start;
+  session.messages.splice(start, count);
+  session.messageTimes?.splice(start, count);
+  return true;
+}
+export const saveSession = (s) => {
+  if (!s || !sessionPath(s.id)) return Promise.resolve();
+  if (!s.title) s.title = titleOf(s);
+  return writeJson(sessionPath(s.id), s, { backup: true, strict: true });
+};
+
+/** Legacy hook retained for callers: conversation history is never auto-pruned. */
+export async function pruneSessions() { return 0; }
 
 /** Keeps the raw turns a summary replaced, on this computer only, next to their session. */
 export async function archiveFolded(id, messages) {
@@ -498,6 +573,16 @@ export async function addFact(text) {
   if (facts.length > FACT_CAP) facts.splice(0, facts.length - FACT_CAP); // oldest go first
   await saveMemory();
   return f;
+}
+
+export async function updateFact(id, text) {
+  const t = String(text ?? '').trim().replace(/\s+/g, ' ');
+  if (t.length < 3 || t.length > 240 || /\b(?:password|passcode|passphrase|pin|api[_ -]?key|secret|access[_ -]?token|otp|one.?time code)\b\s*[:=]?|\bsk-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\b(?:\d[ -]?){12,19}\b/i.test(t)) throw new Error('Memory must be 3 to 240 characters and cannot contain credentials or account numbers.');
+  const fact = loadMemory().facts.find((f) => f.id === String(id));
+  if (!fact) return null;
+  fact.text = t; fact.updatedAt = Date.now();
+  await saveMemory();
+  return { ...fact };
 }
 
 // Picks which facts go into the prompt: the newest few always, then the ones that share words with

@@ -21,7 +21,7 @@
   let state = null, tab = 'home', deferred = false;
   // What's open in the panel itself: a key field (provider id, 'fish' or 'gemini'), the row action waiting for its
   // Confirm, each long list's page (pg) and how many rows fit on one (per, measured), Memory's tab and its search.
-  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, rec: null, mtab: 'facts', projectId: null, tabs: {}, q: '', bindShown: new Set() };
+  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, rec: null, mtab: 'facts', projectId: null, tabs: {}, q: '', chatQ: '', chatDraft: '', bindShown: new Set() };
   let armTimer = 0;
   const disarm = () => { clearTimeout(armTimer); if (ui.arm) { ui.arm = null; return true; } return false; };
 
@@ -434,12 +434,71 @@
       usageGroup(),
     ];
   }
+  function chats() {
+    const chat = state.chat ?? { sessions: [], messages: [] }, q = ui.chatQ.trim().toLowerCase(), folder = ui.chatFolder ?? 'all';
+    const sessions = (chat.sessions ?? []).filter((s) => folder === 'trash' ? !!s.deletedAt : folder === 'archived' ? s.archived && !s.deletedAt : !s.deletedAt && !s.archived)
+      .filter((s) => !q || `${s.title} ${new Date(s.lastActiveAt ?? 0).toLocaleString()}`.toLowerCase().includes(q));
+    const list = el('div', { className: 'chat-history-list', 'aria-label': 'Conversation history' },
+      sessions.length ? sessions.map((s) => el('article', { className: `chat-history-row${s.id === chat.activeId ? ' active' : ''}` },
+        btn(s.title || 'Conversation', () => send({ type: 'panel_chat_open', id: s.id }), { kind: 'ghost', k: `chat-open:${s.id}` }),
+        el('small', { textContent: s.lastActiveAt ? new Date(s.lastActiveAt).toLocaleString() : 'Saved conversation' }),
+        el('div', { className: 'row-btns' }, s.deletedAt
+          ? [link('Restore', () => send({ type: 'panel_chat_restore', id: s.id }), { k: `chat-restore:${s.id}` }), link('Delete permanently', () => { if (window.confirm(`Permanently delete “${s.title}” and its history? This cannot be undone.`)) send({ type: 'panel_chat_delete_forever', id: s.id }); }, { k: `chat-delete-forever:${s.id}`, danger: true })]
+          : [link('Rename', () => { const value = window.prompt('Rename conversation', s.title); if (value?.trim()) send({ type: 'panel_chat_rename', id: s.id, title: value.trim() }); }, { k: `chat-rename:${s.id}` }),
+            s.archived ? link('Unarchive', () => send({ type: 'panel_chat_archive', id: s.id, archived: false }), { k: `chat-unarchive:${s.id}` }) : link('Archive', () => send({ type: 'panel_chat_archive', id: s.id }), { k: `chat-archive:${s.id}` }),
+            link('Move to Trash', () => { if (window.confirm(`Move “${s.title}” to Trash? You can restore it later.`)) send({ type: 'panel_chat_delete', id: s.id }); }, { k: `chat-delete:${s.id}`, danger: true })])))
+        : el('p', { className: 'empty', textContent: q ? 'No conversations match that search.' : 'No saved conversations yet.' }));
+    const search = el('input', { type: 'search', id: 'find-chats', value: ui.chatQ, placeholder: 'Search conversations', 'aria-label': 'Search conversation history', autocomplete: 'off', on: { input: (e) => { ui.chatQ = e.target.value; const q = ui.chatQ.trim().toLowerCase(); for (const row of list.querySelectorAll('.chat-history-row')) row.hidden = !!q && !row.textContent.toLowerCase().includes(q); } } });
+    const transcript = (chat.messages ?? []).map((m) => {
+      const body = renderChatMarkdown(m.text);
+      const controls = el('div', { className: 'chat-message-actions' },
+        link('Copy', () => navigator.clipboard?.writeText(m.text).then(() => note('Message copied.')).catch(() => note('Could not copy message.', true)), { k: `chat-copy:${m.index}` }),
+        m.role === 'user' ? link('Edit and resend', () => { const value = window.prompt('Edit your message. SIVA will regenerate the conversation from this point.', m.text); if (value?.trim()) send({ type: 'panel_chat_edit', index: m.index, text: value.trim() }); }, { k: `chat-edit:${m.index}` }) : null,
+        link('Delete', () => { if (window.confirm('Delete this message from the conversation?')) send({ type: 'panel_chat_remove', index: m.index }); }, { k: `chat-remove:${m.index}`, danger: true }));
+      return el('article', { className: `chat-message ${m.role}` }, el('div', { className: 'chat-message-head' }, el('strong', { textContent: m.role === 'user' ? 'You' : state.name ?? 'Siva' }), m.at ? el('time', { dateTime: new Date(m.at).toISOString(), textContent: new Date(m.at).toLocaleString() }) : null), body, controls);
+    });
+    const input = el('textarea', { id: 'chat-composer', value: ui.chatDraft, rows: 3, maxLength: 4000, placeholder: state.busy ? state.status.text : `Message ${state.name ?? 'Siva'}…`, 'aria-label': 'Message Siva', dir: 'auto', on: { input: (e) => { ui.chatDraft = e.target.value; } } });
+    const composer = el('form', { className: 'chat-composer', on: { submit: (e) => { e.preventDefault(); const text = input.value.trim(); if (!text || state.busy) return; send({ type: 'panel_chat_send', text }); ui.chatDraft = ''; input.value = ''; } } }, input,
+      el('button', { className: 'px btn primary', type: 'submit', textContent: state.busy ? 'Working…' : 'Send', disabled: state.busy }));
+    const lastAssistant = [...(chat.messages ?? [])].reverse().find((m) => m.role === 'assistant');
+    return [el('div', { className: 'chat-shell' },
+      el('aside', { className: 'chat-sidebar' }, el('div', { className: 'chat-sidebar-head' }, el('h2', { textContent: 'Chats' }), btn('New chat', () => send({ type: 'panel_chat_new' }), { kind: 'primary', k: 'chat-new' })),
+        picks('Conversation folder', [['all', 'Active'], ['archived', 'Archived'], ['trash', 'Trash']], folder, (x) => { ui.chatFolder = x; render('chat-folder'); }, 'chat-folder'), search, list),
+      el('section', { className: 'chat-main', 'aria-label': 'Conversation' },
+        el('header', { className: 'chat-main-head' }, el('h2', { textContent: chat.title || 'New conversation' }), lastAssistant ? btn('Regenerate', () => send({ type: 'panel_chat_regenerate' }), { k: 'chat-regenerate', disabled: state.busy }) : null),
+        el('div', { className: 'chat-transcript', id: 'chat-transcript', 'aria-live': state.busy ? 'polite' : 'off' }, ...(transcript.length ? transcript : [el('p', { className: 'empty', textContent: 'Start a conversation. SIVA’s voice and desktop assistant remain available.' })]),
+          state.busy ? el('p', { className: 'chat-streaming', role: 'status', textContent: 'SIVA is thinking…' }) : null), composer))];
+  }
+  function renderChatMarkdown(text) {
+    const md = window.Siva?.md, body = el('div', { className: 'chat-markdown' });
+    if (!md) { body.textContent = text; return body; }
+    const spans = (parent, xs) => xs.forEach((x) => {
+      if (x.t === 'text') parent.append(document.createTextNode(x.s));
+      else if (x.t === 'code') { const n = el('code'); n.textContent = x.s; parent.append(n); }
+      else if (x.t === 'a') { const a = el('a', { href: x.href, textContent: '' }); spans(a, x.c); parent.append(a); }
+      else { const n = el(x.t === 'b' ? 'strong' : x.t === 'i' ? 'em' : 's'); spans(n, x.c); parent.append(n); }
+    });
+    for (const b of md.blocks(text)) {
+      let n;
+      if (b.t === 'p' || b.t === 'h') { n = el(b.t === 'h' ? 'h3' : 'p'); spans(n, b.c); }
+      else if (b.t === 'code') { n = el('pre'); const c = el('code'); c.textContent = b.s; n.append(c); }
+      else if (b.t === 'ul' || b.t === 'ol') { n = el(b.t); for (const item of b.items) { const li = el('li'); spans(li, item.c); n.append(li); } }
+      else if (b.t === 'quote') { n = el('blockquote'); for (const child of b.c) { const p = el('p'); spans(p, child.c ?? []); n.append(p); } }
+      else if (b.t === 'hr') n = el('hr');
+      else { n = el('p'); n.textContent = text; }
+      body.append(n);
+    }
+    body.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { e.preventDefault(); send({ type: 'open_link', url: a.href }); } });
+    return body;
+  }
   function tradingPage() {
-    const t = state.trading ?? {}, data = t.data, reports = t.reports, prefs = data?.preferences ?? {};
-    const tradePreferenceHelp = 'Saved preference only. SIVA is not authenticated with Groww and cannot submit orders. Groww requires an active API subscription, valid API authentication, and a pre-approved static IP for API orders.';
+    const t = state.trading ?? {}, data = t.data, reports = t.reports, prefs = data?.preferences ?? {}, groww = t.groww ?? {};
+    const tradePreferenceHelp = 'Saved preference only. SIVA has no order-writing API and cannot submit orders. Groww requires an active API subscription and authenticated API access for data.';
     const field = (label, type, key, value = '', attrs = {}) => el('label', { className: 'trading-field' }, el('span', { textContent: label }), el('input', { type, value, 'data-k': key, ...attrs }));
     const cards = (r) => el('div', { className: 'trading-cards' },
       ...[['Verified buys', String(r.buys)], ['Verified sells', String(r.sells)], ['Turnover', r.turnover.toFixed(2)], ['Invested capital', r.investedCapital.toFixed(2)], ['Realized P&L', r.realizedPnl == null ? 'Unavailable' : r.realizedPnl.toFixed(2)], ['Unrealized P&L', r.unrealizedPnl == null ? 'Unavailable' : r.unrealizedPnl.toFixed(2)], ['Brokerage and charges', r.charges.toFixed(2)]].map(([k, v]) => el('div', { className: 'trading-card' }, el('span', { textContent: k }), el('strong', { textContent: v }))));
+    const amount = (v) => v != null && v !== '' && Number.isFinite(Number(v)) ? `₹${Number(v).toFixed(2)}` : 'Unavailable';
+    const last = groww.analysis;
     const download = () => {
       if (!data) return;
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), url = URL.createObjectURL(blob), a = document.createElement('a');
@@ -447,6 +506,48 @@
     };
     return [
       el('div', { className: 'mhead' }, el('h2', { textContent: 'Trading' }), btn('Export JSON', download, { disabled: !data, k: 'trading-export' })),
+      group('Groww API · analysis only', 'Credentials are stored in the operating system protected secret store and never in SIVA settings or logs. Requires an active Groww Trading API subscription. SIVA never places, edits, or cancels orders.', null,
+        el('p', { className: groww.status === 'connected' ? 'good' : groww.status === 'expired' ? 'bad' : 'why', textContent: `Connection: ${groww.statusText ?? 'Not connected'}. ${groww.message ?? ''}` }),
+        groww.expiresAt ? el('p', { className: 'why', textContent: `Access token expiry: ${new Date(groww.expiresAt).toLocaleString()}. API keys are retained separately; their lifetime is not inferred from token expiry.` }) : null,
+        el('form', { className: 'trading-form', on: { submit: (e) => {
+          e.preventDefault(); const f = e.currentTarget, val = (k) => f.querySelector(`[data-k="${k}"]`).value;
+          send({ type: 'groww_connect', credentials: { accessToken: val('groww-access-token'), apiKey: val('groww-api-key'), apiSecret: val('groww-api-secret') } }); f.reset();
+        } } },
+          field('Access token (expires daily at 6:00 AM IST)', 'password', 'groww-access-token', '', { autoComplete: 'new-password', maxLength: 2000 }),
+          field('API key (optional alternative)', 'password', 'groww-api-key', '', { autoComplete: 'new-password', maxLength: 500 }),
+          field('API secret (only for token generation)', 'password', 'groww-api-secret', '', { autoComplete: 'new-password', maxLength: 500 }),
+          el('button', { className: 'px btn primary', type: 'submit', textContent: groww.hasAccessToken ? 'Connect / Update' : 'Connect Groww' })),
+        el('div', { className: 'trading-actions' },
+          btn('Test connection', () => send({ type: 'trading:groww_test' }), { k: 'trading:groww-test' }),
+          btn('Refresh balance & holdings', () => send({ type: 'trading:groww_refresh' }), { k: 'trading:groww-refresh', disabled: groww.status !== 'connected' }),
+          btn('Disconnect and remove credentials', () => { if (window.confirm('Remove SIVA’s saved Groww token, API key, and API secret? This will not change anything in your Groww account.')) send({ type: 'trading:groww_disconnect' }); }, { kind: 'danger', k: 'trading:groww-disconnect', disabled: !groww.hasAccessToken && !groww.hasApiCredentials })),
+        el('p', { className: 'why', textContent: 'API key/secret token generation may require daily approval on Groww. Direct access tokens expire daily at 6:00 AM IST. SIVA does not assume the API key itself expires daily.' })),
+      group('Groww account snapshot', 'Cash, margin, and collateral are kept separate. Clear cash is used for affordability scenarios; no leverage or collateral is added to it.', null,
+        el('div', { className: 'trading-cards' },
+          ...[['Groww clear cash', amount(groww.margin?.clearCash)], ['Net margin used', amount(groww.margin?.netMarginUsed)], ['Collateral available (excluded)', amount(groww.margin?.collateralAvailable)], ['Groww reported account charges', amount(groww.margin?.brokerageAndCharges)], ['Manual available funds', prefs.manualAvailableFunds == null ? 'Not set' : amount(prefs.manualAvailableFunds)]].map(([k, v]) => el('div', { className: 'trading-card' }, el('span', { textContent: k }), el('strong', { textContent: v })))),
+        groww.refreshedAt ? el('p', { className: 'why', textContent: `Groww account data refreshed ${new Date(groww.refreshedAt).toLocaleString()}.` }) : null,
+        groww.holdings?.length ? el('ul', {}, ...groww.holdings.slice(0, 30).map((h) => el('li', { textContent: `${h.symbol}: ${h.quantity} shares @ ${amount(h.averagePrice)}` }))) : el('p', { className: 'why', textContent: groww.status === 'connected' ? 'No holdings returned, or refresh account data to load them.' : 'Connect Groww to read holdings.' }),
+        el('form', { className: 'trading-form', on: { submit: (e) => { e.preventDefault(); const v = e.currentTarget.querySelector('[data-k="trading-manual-funds"]').value; send({ type: 'trading_balance', value: v === '' ? null : Number(v) }); } } },
+          field('Manual available funds (optional)', 'number', 'trading-manual-funds', prefs.manualAvailableFunds ?? '', { min: '0', step: '0.01' }),
+          el('button', { className: 'px btn', type: 'submit', textContent: 'Save balance preference' }))),
+      group('Market analysis', 'Current data and technical indicator values come from Groww. DeepSeek only interprets the timestamped snapshot; deterministic code calculates indicators and hypothetical risk scenarios. No analysis is a trade instruction.', null,
+        el('form', { className: 'trading-form', on: { submit: (e) => { e.preventDefault(); const f = e.currentTarget; send({ type: 'trading_analyze', symbol: f.querySelector('[data-k="trading-analyze-symbol"]').value, exchange: f.querySelector('[data-k="trading-analyze-exchange"]').value }); } } },
+          field('NSE/BSE symbol or index', 'text', 'trading-analyze-symbol', '', { required: true, maxLength: 40, pattern: '[A-Za-z0-9][A-Za-z0-9&._-]{0,39}', placeholder: 'e.g. RELIANCE or NIFTY' }),
+          el('label', { className: 'trading-field' }, el('span', { textContent: 'Exchange' }), el('select', { 'data-k': 'trading-analyze-exchange' }, el('option', { value: 'NSE', textContent: 'NSE' }), el('option', { value: 'BSE', textContent: 'BSE' }))),
+          el('button', { className: 'px btn primary', type: 'submit', textContent: 'Analyze with Groww + DeepSeek', disabled: !groww.hasAccessToken || !t.marketAnalysis })),
+        el('p', { className: 'why', textContent: 'Current analysis supports NSE/BSE CASH instruments and indices. F&O data endpoints exist, but contract-symbol resolution and F&O analysis are not yet implemented. SIVA does not invent Groww chart URLs; open charts directly in Groww.' }),
+        !t.marketAnalysis ? el('p', { className: 'why', textContent: 'Enable DeepSeek-only Market Analysis in Trading permissions to start.' }) : null,
+        last ? el('article', { className: 'work-task' },
+          el('strong', { textContent: `${last.exchange} ${last.symbol} · ${amount(last.indicators?.currentPrice)}` }),
+          el('p', { className: 'why', textContent: `Groww quote ${last.quoteTimestampStatus}; data fetched ${new Date(last.analyzedAt).toLocaleString()}. Balance source: ${last.funds?.source ?? 'unavailable'}.` }),
+          el('div', { className: 'trading-cards' }, ...[['RSI (14)', amount(last.indicators?.rsi14)], ['MACD', amount(last.indicators?.macd)], ['VWAP (session)', amount(last.indicators?.vwap)], ['ATR (14)', amount(last.indicators?.atr14)], ['Support (20 candles)', amount(last.indicators?.support20)], ['Resistance (20 candles)', amount(last.indicators?.resistance20)], ['Hypothetical quantity', last.scenarios?.quantity == null ? 'Balance unavailable' : String(last.scenarios.quantity)], ['Hypothetical invested', amount(last.scenarios?.estimatedInvestment)], ['Long scenario target', amount(last.scenarios?.long?.target)], ['Long scenario stop', amount(last.scenarios?.long?.stop)], ['Potential gain / loss', `${amount(last.scenarios?.long?.potentialGain)} / ${amount(last.scenarios?.long?.potentialLoss)}`], ['Unallocated cash after scenario', amount(last.scenarios?.remainingFunds)]].map(([k, v]) => el('div', { className: 'trading-card' }, el('span', { textContent: k }), el('strong', { textContent: v })))),
+          el('p', { className: 'why', textContent: last.scenarios?.label ?? 'Hypothetical scenario; not a trade instruction.' }),
+          el('p', { textContent: last.interpretation })) : el('p', { className: 'empty', textContent: 'No analysis requested yet.' })),
+      group('Watchlist', 'Symbols are saved in the encrypted local Trading Memory and can be analyzed on demand. Requests for opportunities use only the first saved symbol currently; multi-symbol ranking and background alerts are not implemented.', null,
+        data?.preferences?.watchlist?.length ? el('p', { textContent: data.preferences.watchlist.join(', ') }) : el('p', { className: 'why', textContent: 'No symbols saved yet.' }),
+        el('form', { className: 'trading-form', on: { submit: (e) => { e.preventDefault(); const v = e.currentTarget.querySelector('[data-k="trading-watchlist"]').value; send({ type: 'trading_watchlist', value: v }); } } },
+          field('Symbols separated by commas', 'text', 'trading-watchlist', '', { maxLength: 1000, placeholder: 'RELIANCE, TCS, NIFTY' }),
+          el('button', { className: 'px btn', type: 'submit', textContent: 'Save watchlist' }))),
       group('Record historical transaction', 'Manual entries are always unverified and excluded from P&L until an authenticated broker reconciliation is available.', null,
         el('form', { className: 'trading-form', on: { submit: (e) => {
           e.preventDefault(); const f = e.currentTarget, val = (k) => f.querySelector(`[data-k="${k}"]`).value;
@@ -461,11 +562,11 @@
           field('Transaction date', 'date', 'trading-date', new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10), { required: true, max: new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10) }),
           el('button', { className: 'px btn primary', type: 'submit', textContent: 'Save unverified entry' }))),
       group('Trading permissions', 'These saved preferences never authorize a financial action. Live order execution and F&O remain unavailable until Groww authentication, network requirements, and safety checks are implemented and verified.', null,
-        toggle('DeepSeek-only market analysis', 'No verified market-data feed is connected yet.', !!t.marketAnalysis, () => act('trading:analysis'), 'trading:analysis'),
-        toggle('Opportunity alerts', 'No alerts are generated without verified market data.', !!t.alerts, () => act('trading:alerts'), 'trading:alerts'),
+        toggle('DeepSeek-only market analysis', groww.status === 'connected' ? 'Uses timestamped Groww read-only data and DeepSeek; no order placement.' : 'A Groww subscription and verified connection are needed before analyses can run.', !!t.marketAnalysis, () => act('trading:analysis'), 'trading:analysis'),
+        toggle('Opportunity alerts', 'This is a saved preference. Automated screening/alerts are not generated in the background.', !!t.alerts, () => act('trading:alerts'), 'trading:alerts'),
         toggle('Live trading preference', tradePreferenceHelp, prefs.liveTradingPreference === true, () => act('trading:live'), 'trading:live'),
         toggle('F&O trading preference', `Off by default. ${tradePreferenceHelp}`, prefs.fnoTradingPreference === true, () => act('trading:fno'), 'trading:fno'),
-        el('p', { className: 'why', textContent: 'Groww API status: official API available; SIVA connection is unauthenticated and order submission is unavailable.' })),
+        el('p', { className: 'why', textContent: `Groww connection: ${groww.statusText ?? 'Not connected'}. Read-only market/account access requires a verified token; order submission is unavailable in SIVA.` })),
       group('Automatic report preferences', 'These preferences are saved. Scheduled report generation is not connected yet.', null,
         toggle('Automatic weekly report', null, !!t.weeklyReport, () => act('trading:weekly'), 'trading:weekly'),
         toggle('Automatic monthly report', null, !!t.monthlyReport, () => act('trading:monthly'), 'trading:monthly'),
@@ -675,7 +776,7 @@
     const hits = q ? f.filter((x) => x.text.toLowerCase().includes(q)) : f;
     const { box, nav } = paged('facts', hits, (x) => el('li', { className: 'item mem' },
       el('span', { className: 'text', dir: 'auto', textContent: x.text, title: x.text }),
-      el('span', { className: 'row-btns' }, armed('Forget', 'Confirm', `forget:${x.id}`, `forget:${x.id}`, `Forget: ${x.text}`))), { label: 'What I remember', empty: q ? `No match for "${ui.q.trim()}".` : 'Ask me to remember something, or choose “Get to know me”.', id: 'facts-box' });
+      el('span', { className: 'row-btns' }, link('Edit', () => { const text = window.prompt('Edit this saved memory (3–240 characters)', x.text); if (text?.trim()) send({ type: 'memory_edit', id: x.id, text: text.trim() }); }, { k: `memory-edit:${x.id}` }), armed('Forget', 'Confirm', `forget:${x.id}`, `forget:${x.id}`, `Forget: ${x.text}`))), { label: 'What I remember', empty: q ? `No match for "${ui.q.trim()}".` : 'Ask me to remember something, or choose “Get to know me”.', id: 'facts-box' });
     const search = f.length || q ? el('div', { className: 'find' }, el('span', { className: 'px field' },
       el('input', { type: 'search', id: 'find-facts', value: ui.q, placeholder: `Search ${f.length} memories`, 'aria-label': 'Search what I remember', 'data-k': 'find-facts', autocomplete: 'off', spellcheck: false,
         on: { input: (e) => { ui.q = e.target.value; ui.pg.facts = 0; refreshFacts(); }, keydown: (e) => { if (e.key === 'Escape' && ui.q) { e.preventDefault(); e.stopPropagation(); e.target.value = ui.q = ''; refreshFacts(); } } } }))) : null;
@@ -1017,7 +1118,7 @@
       ) : null,
     ];
   }
-  const TTS_NAMES = { fish: 'Fish Audio', gemini: 'Gemini', voicestudio: 'VoiceStudio' };
+  const TTS_NAMES = { fish: 'Fish Audio', gemini: 'Gemini', groq: 'Groq Orpheus', voicestudio: 'VoiceStudio' };
   // How loud I am: my voice and my sounds together (#136). Moving it shows the level; letting go saves it.
   function volumeRow() {
     const said = el('p', { className: 'why', 'aria-hidden': 'true' });
@@ -1052,7 +1153,15 @@
           if (x !== 'voicestudio' && !state[`${x}Key`]) { ui.key = x; note(`Add a ${TTS_NAMES[x]} key to hear me talk.`); } // its key field opens with it
           act(`tts:${x}`);
         }, 'tts', { fish: 'A voice for each look, acted out with feeling. Billed to your Fish Audio account.', gemini: "Google's voices: pick one of 30. Billed to your Google AI Studio account.", voicestudio: 'The free VoiceStudio app on this computer, in the engine and voices you set up there. Nothing leaves your computer.' },
-        { fish: 'Character voices billed by Fish Audio.', gemini: '30 voices billed by Google AI Studio.', voicestudio: 'Free voices on this computer.' }[tts]),
+        { fish: 'Character voices billed by Fish Audio.', gemini: '30 voices billed by Google AI Studio.', groq: 'Orpheus English voices billed by Groq. Responses over 200 characters are split into short requests.', voicestudio: 'Free voices on this computer.' }[tts]),
+        tts === 'groq' && state.groqVoices?.length ? el('div', { className: 'reveal' },
+          el('p', { className: 'sub', textContent: `Voice for ${state.name}` }),
+          el('span', { className: 'px field select' }, el('select', { 'aria-label': 'Groq voice', 'data-k': 'groqvoice', on: { change: (e) => act(`groqvoice:${e.target.value}`) } },
+            state.groqVoices.map((g) => el('option', { value: g.id, textContent: g.name, selected: g.id === state.groqVoice })))),
+          state.groqVoiceMessage ? el('p', { className: `why${state.groqVoiceStatus === 'error' ? ' late' : ''}`, textContent: state.groqVoiceMessage }) : null,
+          el('div', { className: 'row-btns' }, link('Test connection', () => send({ type: 'groq_test_connection' }), { k: 'groq-test-connection' }),
+            state.replies === 'voice' && hasKey ? link('Test voice', () => send({ type: 'groq_test_voice' }), { k: 'groq-test-voice' }) : null)
+        ) : null,
         local ? el('div', { className: 'reveal', 'data-anim': 'studio' }, studioRows()) : null,
         local ? el('div', { className: 'reveal', 'data-anim': 'studio-speak' },
           el('p', { className: 'sub', textContent: 'How much it speaks' }),
@@ -1168,6 +1277,19 @@
           : v.keys ? `Hold ${v.keys} to talk` : 'Press your talk shortcut to talk', v.on, () => act('voice'), 'voice'),
         v.download && v.download.status !== 'downloading' ? el('div', { className: 'links' }, link(v.download.status === 'error' ? 'Retry the download' : `Download (${v.download.size})`, () => act('voicedl'), { k: 'voicedl' })) : null,
         micPicker(v),
+        v.groqSttAvailable ? el('div', { className: 'reveal', 'data-anim': 'groq-stt' },
+          el('p', { className: 'sub', textContent: 'Speech recognition' }),
+          picks('Speech-to-text provider', [['parakeet', 'Local Parakeet'], ['groq', 'Groq Whisper']], v.sttProvider, (x) => {
+            if (x === 'groq' && (!v.groqKey || !v.groqSttConsent)) { note('Add a Groq key and explicitly allow cloud microphone transcription first.'); return; }
+            act(`sttprovider:${x}`);
+          }, 'sttprovider', { parakeet: 'Audio stays on this computer.', groq: 'Only final voice turns are uploaded for transcription; wake detection remains local.' }),
+          picks('Whisper model', (state.groqSttModels ?? []).map((x) => [x, x]), v.groqSttModel, (x) => act(`groqsttmodel:${x}`), 'groqsttmodel'),
+          toggle('Allow Groq microphone transcription', 'When selected, finalized voice recordings are sent to Groq Cloud. Wake-word detection stays local.', v.groqSttConsent, () => {
+            if (!v.groqSttConsent && !window.confirm('Allow SIVA to upload finalized voice recordings to Groq for transcription? Wake-word detection remains local.')) return;
+            act('groqsttconsent');
+          }, 'groqsttconsent'),
+          toggle('Use local transcript if Groq fails', 'A failed cloud request can fall back to the on-device Parakeet transcript.', v.groqSttFallback, () => act('groqsttfallback'), 'groqsttfallback'),
+        ) : null,
         v.mac && v.on ? toggle('Mute Mac while talking', 'Other sounds go quiet while you talk', v.mute, () => act('mutetalk'), 'mutetalk') : null,
         v.mac && v.on ? speakPicker(v) : null)
       : group(null, 'When the mic opens without a key.', null,
@@ -1368,7 +1490,7 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, work: workCenter, memory, trading: tradingPage, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
+  const PANES = { home, chat: chats, work: workCenter, memory, trading: tradingPage, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
@@ -1378,7 +1500,7 @@
     // Refit around a focused search field without replacing it or moving its caret.
     if (active?.id === 'find-facts' && !focusKey && !animate && tab === 'memory' && ui.mtab === 'facts') return refreshFacts(false);
     // Never rebuild under someone typing a key: catch up when they leave the field.
-    if (!typing && !focusKey && !animate && active?.tagName === 'INPUT' && active.closest('.pane')) { deferred = true; return; }
+    if (!typing && !focusKey && !animate && ['INPUT', 'TEXTAREA'].includes(active?.tagName) && active.closest('.pane')) { deferred = true; return; }
     deferred = false;
     const keep = focusKey ?? active?.dataset?.k ?? (active?.closest('.pane') ? active.id : null);
     hideTip();

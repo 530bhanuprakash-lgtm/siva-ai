@@ -164,6 +164,7 @@ body { font-size: var(--t-body); letter-spacing: -.025em; }
 .trading-field { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: .78rem; }
 .trading-field input, .trading-field select { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface); font: inherit; }
 .trading-form > button { grid-column: 1 / -1; }
+.trading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @container (max-width: 23rem) { .trading-cards { grid-template-columns: minmax(0, 1fr); } }
 @container (max-width: 23rem) { .trading-form { grid-template-columns: minmax(0, 1fr); } }
 /* On very short displays use a page picker instead of squeezing the labels together. */
@@ -231,6 +232,36 @@ body { font-size: var(--t-body); letter-spacing: -.025em; }
 .tab[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
 .tab:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .group { display: grid; gap: var(--step); min-width: 0; }
+.chat-shell { display: grid; grid-template-columns: minmax(150px, 25%) minmax(0, 1fr); gap: 14px; flex: 1; min-height: 0; }
+.chat-sidebar, .chat-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 9px; }
+.chat-sidebar { overflow: hidden; border-right: 1px solid var(--line); padding-right: 10px; }
+.chat-sidebar-head, .chat-main-head, .chat-message-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.chat-sidebar h2, .chat-main h2 { margin: 0; font: 700 var(--t-head)/1.35 var(--mono); }
+.chat-history-list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 7px; }
+.chat-history-row { border: 1px solid var(--line); border-radius: var(--radius); padding: 7px; background: var(--rail); display: grid; gap: 3px; }
+.chat-history-row.active { border-color: var(--line-hi); background: var(--selected); }
+.chat-history-row > button:first-child { justify-content: flex-start; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chat-history-row small, .chat-message time { color: var(--ink-3); font-size: .72rem; }
+.chat-message-actions { display: flex; justify-content: flex-end; gap: 8px; opacity: .8; }
+.chat-main { overflow: hidden; }
+.chat-transcript { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 4px 6px 10px; scroll-behavior: smooth; }
+.chat-message { max-width: min(94%, 58rem); padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--rail); overflow-wrap: anywhere; }
+.chat-message.user { align-self: flex-end; background: var(--selected); }
+.chat-message.assistant { align-self: flex-start; }
+.chat-message-head { justify-content: flex-start; margin-bottom: 8px; color: var(--ink-3); }
+.chat-message-head strong { color: var(--accent); }
+.chat-markdown { line-height: 1.6; }
+.chat-markdown > :first-child { margin-top: 0; }
+.chat-markdown > :last-child { margin-bottom: 0; }
+.chat-markdown pre { overflow-x: auto; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: #030c0d; }
+.chat-markdown code { font-family: var(--mono); }
+.chat-markdown blockquote { margin-inline: 0; padding-inline-start: 12px; border-inline-start: 2px solid var(--line-hi); color: var(--ink-3); }
+.chat-markdown a { color: var(--accent); }
+.chat-composer { flex: none; display: flex; gap: 8px; align-items: end; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--rail); }
+.chat-composer textarea { resize: vertical; flex: 1; min-width: 0; min-height: 58px; max-height: 180px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; }
+.chat-streaming { color: var(--accent); animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .55; } }
+@media (max-width: 760px) { .chat-shell { grid-template-columns: 1fr; grid-template-rows: minmax(120px, 30%) minmax(0, 1fr); } .chat-sidebar { border-right: 0; border-bottom: 1px solid var(--line); padding-right: 0; padding-bottom: 8px; } .chat-history-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
 .group[hidden] { display: none; }
 .ghead { display: grid; gap: 3px; min-width: 0; }
 .ghead h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: var(--t-head); }

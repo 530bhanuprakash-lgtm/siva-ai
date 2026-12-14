@@ -18,6 +18,7 @@ import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
 import { blocksTradingBrokerAction } from './trading.mjs';
+import { isWhatsAppWindow, whatsappDraft, whatsappSendConfirmation } from './whatsapp.mjs';
 
 const HOME = os.homedir();
 // Zod runs a list's length checks on text too ("expected string to have <=40 characters"): only on lists.
@@ -426,7 +427,7 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
     const texts = Array.isArray(res.texts) ? res.texts : res.texts ? [String(res.texts)] : [];
     const elsewhere = Array.isArray(res.elsewhere) ? res.elsewhere : res.elsewhere ? [String(res.elsewhere)] : [];
     const appName = win.app ?? t;
-    lastRead = { win: win.id, app: appName, controls, turn };
+    lastRead = { win: win.id, app: appName, title: win.title ?? '', controls, texts, turn };
     const others = (all?.windows ?? []).filter((w) => w.app === appName && w.id !== win.id).length;
     const head = `${appName}${win.title ? ` — ${win.title}` : ''}${others ? ` (front window; ${appName} has ${others} more, which draw with text also searches)` : ''}`;
     if (!controls.length && !texts.length) return `${head}\n${res.note || 'No accessibility tree was available and no text was read from it (OCR found nothing). Use take_screenshot and click_at, or click_text with the visible words.'}`;
@@ -435,8 +436,8 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
   }
   // A yes/no in an input bubble. Stop (or the turn ending) counts as no.
   // Only the yes/no is skipped (skipAllow: the user turned "Skip Allow prompts" on). BLOCK verdicts never reach here.
-  async function confirm(question, ctx) {
-    if (skipAllow()) return true;
+  async function confirm(question, ctx, { mustAsk = false } = {}) {
+    if (skipAllow() && !mustAsk) return true;
     const answer = await ask({ placeholder: question, choices: ['Allow', "Don't allow"] }, ctx?.signal);
     return isYes(answer);
   }
@@ -955,7 +956,7 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
       },
       {
         name: 'act_in_app',
-        description: "Batch a whole app task as ordered steps. {do:'click_text', text}: visible words, no read_window. {do:'fill', field, text}: label, placeholder or id; replaces and verifies (never click label then type). {do:'choose', field, option}: dropdown, menu, search box or picker; never scroll options. {do:'hover', text, near} (or id or x,y) rests the pointer to show hidden controls; click_text them in this call. {do:'scroll', direction, amount, text or id}: only for lazy loading; to_end:true until feed stops. Existing content needs no scrolling for click_text, fill or draw. Other do values and fields: click (id), key (key: return/tab/escape), type (text, only in focused field), click_at (x,y screenshot pixels, last resort), wait (seconds). Browser: tab (text, workspace + index or control id; not sidebar), workspace (name; reports active tab), open_tab (url, workspace), close_tab (text|url|index, workspace), move_tab (same plus to; reopens there), workspace_create (name), workspace_rename (workspace, name). near: distinguish duplicates by nearby author or words. Dates: fill in page format; if calendar opens choose month and year then click_text day. Use open for URLs, never address bar; open site search URL (youtube.com/results?search_query=…) unless asked to use its box (then fill it and press return). Verify from result (fresh ids and values), not read_window. All items: to_end if lazy, one read_window, one batch with near; never survey by scrolling/screenshots. Never pay, send or delete unless asked for exactly that; pointing isn't clicking. Requested delete/pay/send/sign-out clicks prompt for approval themselves; call directly.",
+        description: "Batch a whole app task as ordered steps. {do:'click_text', text}: visible words, no read_window. {do:'fill', field, text}: label, placeholder or id; replaces and verifies (never click label then type). {do:'choose', field, option}: dropdown, menu, search box or picker; never scroll options. {do:'hover', text, near} (or id or x,y) rests the pointer to show hidden controls; click_text them in this call. {do:'scroll', direction, amount, text or id}: only for lazy loading; to_end:true until feed stops. Existing content needs no scrolling for click_text, fill or draw. Other do values and fields: click (id), key (key: return/tab/escape), type (text, only in focused field), click_at (x,y screenshot pixels, last resort), wait (seconds). Browser: tab (text, workspace + index or control id; not sidebar), workspace (name; reports active tab), open_tab (url, workspace), close_tab (text|url|index, workspace), move_tab (same plus to; reopens there), workspace_create (name), workspace_rename (workspace, name). near: distinguish duplicates by nearby author or words. Dates: fill in page format; if calendar opens choose month and year then click_text day. Use open for URLs, never address bar; open site search URL (youtube.com/results?search_query=…) unless asked to use its box (then fill it and press return). Verify from result (fresh ids and values), not read_window. WhatsApp messages: identify the exact contact; ask which one when results are ambiguous. Fill the message once, then read the selected conversation and exact draft separately. Never click Send in the batch that prepares the message. Send only after SIVA shows the exact recipient and draft for confirmation; do not use Enter or coordinates to send. Verify a sent message appears before reporting success. All items: to_end if lazy, one read_window, one batch with near; never survey by scrolling/screenshots. Never pay, send or delete unless asked for exactly that; pointing isn't clicking. Requested delete/pay/send/sign-out clicks prompt for approval themselves; call directly.",
         parameters: z.object({
           target: z.string().optional(),
           // Steps sent as JSON text (or near-JSON, #240), or one step on its own, as some free models do (#159), are read
@@ -1017,9 +1018,18 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
             else if (live && i < upTo && s.id != null) { const c = live(s.id); mapped.push({ ...s, id: c.id, label: c.label }); }
             else mapped.push(s);
           }
+          const appName = sameApp && lastRead.app ? lastRead.app : asked;
+          const whatsApp = isWhatsAppWindow({ target: asked, app: appName, title: lastRead?.turn === turn ? lastRead.title : '' });
+          const sendSteps = mapped.filter((s) => isRiskyClick(s.do === 'click_text' ? s.text : s.do === 'click' ? s.label : s.do === 'choose' ? s.option : ''));
+          const whatsappSendSteps = whatsApp ? sendSteps.filter((s) => /\bsend\b/i.test(s.do === 'click_text' ? s.text : s.do === 'click' ? s.label : s.option ?? '')) : [];
+          if (whatsappSendSteps.length && (whatsappSendSteps.length !== 1 || mapped.slice(0, mapped.indexOf(whatsappSendSteps[0])).some((s) => CHANGING.has(s.do) || ['fill', 'type', 'set'].includes(s.do)))) {
+            throw new Error('WhatsApp sending must be a separate step: prepare the contact and message, read the exact draft, then review SIVA’s confirmation. Nothing was sent.');
+          }
+          if (whatsApp && lastRead?.turn === turn && whatsappDraft(lastRead).ok && mapped.some((s) => s.do === 'click_at' || (s.do === 'key' && /^return$/i.test(s.key ?? '')))) {
+            throw new Error('A WhatsApp draft is present. Use the visible Send button so SIVA can show the exact recipient and message for confirmation. Nothing was sent.');
+          }
           // Delete, pay, send, sign out: ask first, whatever the request was. The helper refuses these clicks without it.
           if (allowedClicks.turn !== turn) allowedClicks = { turn, keys: new Set() };
-          const appName = sameApp && lastRead.app ? lastRead.app : asked;
           const inThisPlan = new Set(); // one plan acts in one window, so its own steps share an Allow even when the app isn't known yet
           for (const s of mapped) {
             const label = s.do === 'click_text' ? s.text : s.do === 'click' ? s.label : s.do === 'choose' ? s.option : null;
@@ -1030,7 +1040,11 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
               if (!inThisPlan.has(kind) && !(key && allowedClicks.keys.has(key))) {
                 const where = appName === 'front' ? '' : ` in ${appName}`;
                 const covers = key ? ` Allow covers every "${kind}" click there for the rest of this request.` : '';
-                if (!(await confirm(`Click "${label}"${where}? It could delete, pay, send or sign out.${covers}`, ctx))) {
+                const isWhatsAppSend = whatsApp && /\bsend\b/i.test(label);
+                const question = isWhatsAppSend
+                  ? whatsappSendConfirmation(whatsappDraft(lastRead?.turn === turn ? lastRead : {}))
+                  : `Click "${label}"${where}? It could delete, pay, send or sign out.${covers}`;
+                if (!(await confirm(question, ctx, { mustAsk: isWhatsAppSend }))) {
                   throw new Error(`${userName} said no, so I didn't click "${label}" (nothing after it ran either).`);
                 }
                 inThisPlan.add(kind);
@@ -1067,7 +1081,7 @@ export function createTools({ allowActions, allowScreen = () => true, actionsHal
             const done = Array.isArray(res.done) ? res.done : [];
             const controls = Array.isArray(res.controls) ? res.controls : [];
             if (!controls.length) return `In ${appName}: ${done.join(', ') || 'done'}.`;
-            lastRead = { win: win.id, app: appName, controls, turn };
+    lastRead = { win: win.id, app: appName, title: win.title ?? '', controls, texts, turn };
             return `In ${appName}: ${done.join(', ') || 'done'}.\nNow showing: ${win.title || appName}\n${controlList(controls, res.texts)}`;
           }
         },

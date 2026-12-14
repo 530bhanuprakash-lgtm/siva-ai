@@ -24,7 +24,7 @@ if (a[0] === 'act' && JSON.parse(a[1]).app === 'HopTest') {
 }
 if (a[0] === 'act' && JSON.parse(a[1]).app === 'HoverTest') console.error('@' + JSON.stringify({ ev: 'step', i: 0, do: 'hover', label: 'Q3 report', bounds: [100, 200, 80, 24] }));
 if (a[0] === 'find-text') o = { ok: true, matches: [{ text: a[2], match: 'exact', role: 'button', bounds: [100, 100, 80, 24], window: win }] };
-if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [], note: 'Nothing to list.' };
+if (a[0] === 'ui') o = { ok: true, window: win, controls: win.controls ?? [], texts: win.texts ?? [], note: 'Nothing to list.' };
 if (a[0] === 'front') { if (win.slowFront) { const t = Date.now(); while (Date.now() - t < 2000); } o = { ok: true, app: win.app, title: win.title, ...(win.url ? { url: win.url } : {}) }; }
 if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1], window: win, pixels: [800, 600] }; }
 // A helper that dies before it answers (#238: Python failing to start in the AppImage), and one that answers nothing.
@@ -39,6 +39,23 @@ const { tools } = createTools({ allowActions: () => true, ui: () => {}, ask: asy
 const tool = (n) => tools.find((t) => t.name === n);
 const calls = () => fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const ctx = { toolCallId: 't1' };
+
+// WhatsApp's Send always needs a fresh confirmation displaying the selected contact and exact draft,
+// even when generic allow prompts are configured to be skipped. A combined prepare-and-send plan is refused.
+{
+  const asks = [], made = createTools({ allowActions: () => true, skipAllow: () => true, ui: () => {}, ask: async (q) => { asks.push(q.placeholder); return null; }, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' });
+  const read = made.tools.find((t) => t.name === 'read_window'), act = made.tools.find((t) => t.name === 'act_in_app');
+  const front = path.join(dir, 'front.json');
+  fs.writeFileSync(front, JSON.stringify({ id: 7, app: 'WhatsApp', title: 'Rahul - WhatsApp', bounds: [0, 0, 800, 600], controls: [{ id: 1, role: 'text area', label: 'Type a message', value: "I'll call you later." }] }));
+  fs.writeFileSync(log, '');
+  await read.execute({ target: 'WhatsApp' });
+  await assert.rejects(act.execute({ target: 'WhatsApp', steps: [{ do: 'click_text', text: 'Send' }] }, ctx), /said no, so I didn't click/);
+  assert.match(asks[0], /Send this WhatsApp message to Rahul\?/);
+  assert.match(asks[0], /I'll call you later\./);
+  assert.equal(calls().some((c) => c[0] === 'act'), false, 'refusing the prompt sends no click');
+  await assert.rejects(act.execute({ target: 'WhatsApp', steps: [{ do: 'fill', field: 'Type a message', text: 'x' }, { do: 'click_text', text: 'Send' }] }, ctx), /separate step/);
+  fs.rmSync(front);
+}
 
 // read_window / take_screenshot inside act_in_app steps are dropped, not a failed call.
 fs.writeFileSync(log, '');
