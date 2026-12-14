@@ -790,6 +790,7 @@ fn intro_at_tray(app: &AppHandle, tray: Option<tauri::Rect>, text: &str) {
 // ---------- menu bar icon ----------
 
 /// The "Wave" icon: the Sidekick waving a floating mitt, as a 12×12 LED grid.
+#[allow(dead_code)]
 const TRAY_ART: [&str; 12] = [
     "............",
     "..........#.",
@@ -807,6 +808,7 @@ const TRAY_ART: [&str; 12] = [
 
 /// Renders the grid as LED dots (2 px on a 3 px pitch, 36 px = 18 pt at 2x). Black on transparent, used
 /// as a template image so macOS tints it for light, dark and highlighted menu bars.
+#[allow(dead_code)]
 fn tray_image() -> tauri::image::Image<'static> {
     const PITCH: usize = 3;
     const DOT: usize = 2;
@@ -912,7 +914,7 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
         Some(w) => w,
         None => {
             let b = WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App("panel/index.html".into()))
-                .title("Siva")
+                .title("SIVA AI")
                 .inner_size(PANEL_W, PANEL_H)
                 .resizable(false)
                 .maximizable(false)
@@ -1072,7 +1074,7 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
     }
     let url = if chat { "onboarding/index.html?mode=chat" } else { "onboarding/index.html" };
     let mut b = WebviewWindowBuilder::new(app, ONBOARDING_LABEL, WebviewUrl::App(url.into()))
-        .title(if chat { "Get to know you" } else { "Welcome to Siva" })
+        .title(if chat { "Get to know you" } else { "Welcome to SIVA AI" })
         .inner_size(780.0, 540.0)
         .resizable(false)
         .maximizable(false)
@@ -1434,7 +1436,7 @@ fn build_overlays(app: &AppHandle) -> tauri::Result<()> {
         #[cfg(not(target_os = "linux"))]
         let unmanaged = false;
         let b = WebviewWindowBuilder::new(app, label, WebviewUrl::App("desktop.html".into()))
-            .title("Siva")
+            .title("SIVA AI")
             .visible(!unmanaged)
             .transparent(true)
             .decorations(false)
@@ -1914,8 +1916,8 @@ fn fallback_menu(app: &AppHandle, status: &str) {
     set_menu(app, &[
         json!({ "id": "status", "label": status, "enabled": false }),
         json!({ "sep": true }),
-        json!({ "id": "restart", "label": "Restart Siva" }),
-        json!({ "id": "quit", "label": "Quit Siva" }),
+        json!({ "id": "restart", "label": "Restart SIVA AI" }),
+        json!({ "id": "quit", "label": "Quit SIVA AI" }),
     ]);
 }
 
@@ -2252,12 +2254,12 @@ fn main() {
                 app.set_menu(Menu::default(app.handle())?)?;
             }
 
-            let starting = MenuItem::with_id(app, "status", "Starting Siva…", false, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Siva", true, None::<&str>)?;
+            let starting = MenuItem::with_id(app, "status", "Starting SIVA AI…", false, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit SIVA AI", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&starting, &quit])?;
             // Left click opens the panel; right click shows the short menu.
             let mut tray = TrayIconBuilder::with_id("siva")
-                .tooltip("Siva")
+                .tooltip("SIVA AI")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_tray_icon_event(|tray, e| {
@@ -2265,11 +2267,6 @@ fn main() {
                         show_panel(tray.app_handle(), Some(rect), true);
                     }
                 });
-            #[cfg(target_os = "macos")]
-            {
-                tray = tray.icon(tray_image()).icon_as_template(true);
-            }
-            #[cfg(not(target_os = "macos"))]
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Siva",
+  "productName": "SIVA AI",
   "version": "0.1.63",
   "identifier": "com.bhanu.siva",
   "build": {

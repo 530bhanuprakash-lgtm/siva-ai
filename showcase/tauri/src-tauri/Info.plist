@@ -6,16 +6,16 @@
   <key>LSUIElement</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Siva listens while you hold your talk shortcut.</string>
+  <string>SIVA AI listens while you hold your talk shortcut.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>Siva turns what you say into text, on your Mac.</string>
+  <string>SIVA AI turns what you say into text, on your Mac.</string>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>Siva reads files on your Desktop when you ask it to.</string>
+  <string>SIVA AI reads files on your Desktop when you ask it to.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Siva reads files in Documents when you ask it to.</string>
+  <string>SIVA AI reads files in Documents when you ask it to.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>Siva reads files in Downloads when you ask it to.</string>
+  <string>SIVA AI reads files in Downloads when you ask it to.</string>
   <key>NSScreenCaptureUsageDescription</key>
-  <string>Siva looks at your screen when you ask it to.</string>
+  <string>SIVA AI looks at your screen when you ask it to.</string>
 </dict>
 </plist>
